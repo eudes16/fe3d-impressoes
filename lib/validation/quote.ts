@@ -1,13 +1,6 @@
 import { z } from "zod"
 
-export const quoteStatusValues = [
-  "draft",
-  "sent",
-  "approved",
-  "in_production",
-  "completed",
-  "rejected",
-] as const
+export const quoteStatusValues = ["draft", "ready", "archived"] as const
 
 // Números não usam z.coerce: os inputs do formulário já convertem para
 // number via `valueAsNumber`/round2, então o tipo de entrada e saída do
@@ -51,6 +44,9 @@ export const quoteFormSchema = z.object({
   thumbnailUrl: z.string().nullable().optional(),
   modelName: z.string().nullable().optional(),
   source3mfFilename: z.string().nullable().optional(),
+  // Só vale na criação (projeto novo aberto a partir de um pedido); o
+  // vínculo depois é gerido pelas actions de pedido.
+  orderId: z.string().uuid().nullable().optional(),
 
   filamentItems: z
     .array(quoteFilamentItemSchema)
@@ -63,19 +59,13 @@ export type QuoteFormValues = z.infer<typeof quoteFormSchema>
 
 export const quoteStatusLabels: Record<(typeof quoteStatusValues)[number], string> = {
   draft: "Rascunho",
-  sent: "Enviado",
-  approved: "Aprovado",
-  in_production: "Em produção",
-  completed: "Concluído",
-  rejected: "Rejeitado",
+  ready: "Pronto",
+  archived: "Arquivado",
 }
 
 // colorPalette do Chakra usado no Badge de cada status.
 export const quoteStatusPalette: Record<(typeof quoteStatusValues)[number], string> = {
   draft: "gray",
-  sent: "gray",
-  approved: "brand",
-  in_production: "brand",
-  completed: "green",
-  rejected: "red",
+  ready: "green",
+  archived: "orange",
 }

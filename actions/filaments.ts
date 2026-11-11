@@ -88,3 +88,32 @@ export async function deleteFilament(id: string) {
   await db.delete(filaments).where(eq(filaments.id, id))
   revalidatePath("/filaments")
 }
+
+/**
+ * Registra uma nova bobina com as mesmas especificações de outra. O estoque
+ * nasce cheio (weightKg * 1000) — é uma bobina nova, não o restante da
+ * original.
+ */
+export async function cloneFilament(id: string) {
+  await requireProfile()
+  const [filament] = await db.select().from(filaments).where(eq(filaments.id, id)).limit(1)
+  if (!filament) throw new Error("Filamento não encontrado.")
+
+  await db.insert(filaments).values({
+    name: filament.name,
+    vendor: filament.vendor,
+    materialType: filament.materialType,
+    category: filament.category,
+    colors: filament.colors,
+    diameterMm: filament.diameterMm,
+    price: filament.price,
+    weightKg: filament.weightKg,
+    density: filament.density,
+    nozzleTemp: filament.nozzleTemp,
+    bedTemp: filament.bedTemp,
+    lengthM: filament.lengthM,
+    remainingWeightG: filament.weightKg * 1000,
+  })
+
+  revalidatePath("/filaments")
+}

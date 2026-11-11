@@ -5,10 +5,8 @@ import {
   Boxes,
   CircleDollarSign,
   Factory,
-  FileText,
+  ClipboardList,
   Package,
-  TrendingDown,
-  TrendingUp,
   Users,
 } from "lucide-react"
 import {
@@ -25,21 +23,23 @@ import {
   Text,
 } from "@chakra-ui/react"
 import { db } from "@/db"
-import { clients, consumables, filaments, quotes } from "@/db/schema"
+import { clients, consumables, filaments, orders } from "@/db/schema"
 import {
-  quoteStatusLabels,
-  quoteStatusPalette,
-  quoteStatusValues,
-} from "@/lib/validation/quote"
+  SOLD_ORDER_STATUSES,
+  formatOrderNumber,
+  orderStatusLabels,
+  orderStatusPalette,
+  orderStatusValues,
+} from "@/lib/validation/order"
+import { orderTotalSql } from "@/lib/order-sql"
 import { formatBRL, formatBRLCompact } from "@/lib/format"
 import { DataCard } from "@/components/chakra/data-card"
 import { MonthlyChart, type MonthPoint } from "@/components/dashboard/monthly-chart"
+import { StatTile, Delta } from "@/components/dashboard/stat-tile"
 
 const LOW_STOCK_RATIO = 0.15
 const TZ = "America/Sao_Paulo"
 const MONTHS = 6
-// Orçamentos que viraram venda — entram no valor aprovado.
-const SOLD_STATUSES = ["approved", "in_production", "completed"] as const
 
 /** Últimos N meses (o atual por último) no fuso de São Paulo, como "YYYY-MM". */
 function lastMonths(n: number) {
@@ -67,74 +67,17 @@ function lastMonths(n: number) {
   })
 }
 
-function StatTile({
-  icon,
-  label,
-  value,
-  footer,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: React.ReactNode
-  footer?: React.ReactNode
-}) {
-  return (
-    <Card.Root>
-      <Card.Body py="5" px="5">
-        <HStack gap="4">
-          <Center
-            boxSize="14"
-            flexShrink="0"
-            rounded="full"
-            bg="bg.muted"
-            color="brand.fg"
-          >
-            {icon}
-          </Center>
-          <Box minW="0">
-            <Text textStyle="sm" color="fg.muted" truncate>
-              {label}
-            </Text>
-            <Text textStyle="2xl" fontWeight="bold" lineHeight="short">
-              {value}
-            </Text>
-            {footer}
-          </Box>
-        </HStack>
-      </Card.Body>
-    </Card.Root>
-  )
-}
-
-function Delta({ current, previous }: { current: number; previous: number }) {
-  if (previous <= 0) return null
-  const pct = ((current - previous) / previous) * 100
-  const up = pct >= 0
-  return (
-    <HStack gap="1" textStyle="xs" mt="0.5">
-      <Box color={up ? "fg.success" : "fg.error"} display="flex">
-        {up ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-      </Box>
-      <Text fontWeight="semibold" color={up ? "fg.success" : "fg.error"}>
-        {up ? "+" : ""}
-        {pct.toFixed(0)}%
-      </Text>
-      <Text color="fg.muted">vs. mês anterior</Text>
-    </HStack>
-  )
-}
-
 export default async function DashboardPage() {
   const months = lastMonths(MONTHS)
   // Fuso como literal (constante do código): com parâmetro, o Postgres não
   // reconhece o GROUP BY como a mesma expressão do SELECT.
-  const monthKey = sql<string>`to_char(${quotes.createdAt} at time zone '${sql.raw(TZ)}', 'YYYY-MM')`
+  const monthKey = sql<string>`to_char(${orders.createdAt} at time zone '${sql.raw(TZ)}', 'YYYY-MM')`
 
   const [
     allFilaments,
     allConsumables,
     statusCounts,
-    recentQuotes,
+    recentOrders,
     monthlySold,
     monthlyCreated,
     [{ clientCount }],
@@ -142,42 +85,42 @@ export default async function DashboardPage() {
     db.select().from(filaments),
     db.select().from(consumables),
     db
-      .select({ status: quotes.status, count: count() })
-      .from(quotes)
-      .groupBy(quotes.status),
+      .select({ status: orders.status, count: count() })
+      .from(orders)
+      .groupBy(orders.status),
     db
       .select({
-        id: quotes.id,
-        description: quotes.description,
-        status: quotes.status,
-        realPrice: quotes.realPrice,
-        quantity: quotes.quantity,
-        createdAt: quotes.createdAt,
+        id: orders.id,
+        number: orders.number,
+        title: orders.title,
+        status: orders.status,
+        total: orderTotalSql,
+        createdAt: orders.createdAt,
         clientName: clients.name,
       })
-      .from(quotes)
-      .leftJoin(clients, eq(quotes.clientId, clients.id))
-      .orderBy(desc(quotes.createdAt))
+      .from(orders)
+      .leftJoin(clients, eq(orders.clientId, clients.id))
+      .orderBy(desc(orders.createdAt))
       .limit(6),
     db
       .select({
         month: monthKey,
-        total: sql<number>`coalesce(sum(${quotes.realPrice} * ${quotes.quantity}), 0)`.mapWith(Number),
+        total: sql<number>`coalesce(sum(${orderTotalSql}), 0)`.mapWith(Number),
       })
-      .from(quotes)
+      .from(orders)
       .where(
         and(
-          inArray(quotes.status, [...SOLD_STATUSES]),
+          inArray(orders.status, [...SOLD_ORDER_STATUSES]),
           // Margem de 1 dia cobre a diferença de fuso; o agrupamento por
           // to_char já é no fuso certo.
-          gte(quotes.createdAt, new Date(months[0].start.getTime() - 86_400_000))
+          gte(orders.createdAt, new Date(months[0].start.getTime() - 86_400_000))
         )
       )
       .groupBy(monthKey),
     db
       .select({ month: monthKey, count: count() })
-      .from(quotes)
-      .where(gte(quotes.createdAt, new Date(months.at(-2)!.start.getTime() - 86_400_000)))
+      .from(orders)
+      .where(gte(orders.createdAt, new Date(months.at(-2)!.start.getTime() - 86_400_000)))
       .groupBy(monthKey),
     db.select({ clientCount: count() }).from(clients),
   ])
@@ -225,13 +168,13 @@ export default async function DashboardPage() {
       <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} gap="5">
         <StatTile
           icon={<CircleDollarSign size={24} />}
-          label="Aprovado no mês"
+          label="Vendido no mês"
           value={formatBRL(soldThisMonth)}
           footer={<Delta current={soldThisMonth} previous={soldLastMonth} />}
         />
         <StatTile
-          icon={<FileText size={24} />}
-          label="Orçamentos no mês"
+          icon={<ClipboardList size={24} />}
+          label="Pedidos no mês"
           value={createdThisMonth}
         />
         <StatTile
@@ -255,9 +198,9 @@ export default async function DashboardPage() {
       <SimpleGrid columns={{ base: 1, xl: 2 }} gap="5">
         <Card.Root>
           <Card.Header>
-            <Card.Title>Valor aprovado</Card.Title>
+            <Card.Title>Valor vendido</Card.Title>
             <Card.Description>
-              Orçamentos aprovados, em produção ou concluídos — últimos {MONTHS} meses
+              Pedidos em produção, produzidos ou entregues — últimos {MONTHS} meses
             </Card.Description>
           </Card.Header>
           <Card.Body gap="5">
@@ -275,17 +218,17 @@ export default async function DashboardPage() {
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Orçamentos por status</Card.Title>
-            <Card.Description>Todos os orçamentos cadastrados</Card.Description>
+            <Card.Title>Pedidos por status</Card.Title>
+            <Card.Description>Todos os pedidos cadastrados</Card.Description>
           </Card.Header>
           <Card.Body justifyContent="center">
             <Stack gap="4">
-              {quoteStatusValues.map((status) => {
+              {orderStatusValues.map((status) => {
                 const n = countByStatus.get(status) ?? 0
                 return (
                   <Flex key={status} align="center" gap="3">
                     <Text textStyle="sm" color="fg.muted" w="28" flexShrink="0">
-                      {quoteStatusLabels[status]}
+                      {orderStatusLabels[status]}
                     </Text>
                     <Flex flex="1" align="center" gap="2">
                       <Box
@@ -312,22 +255,22 @@ export default async function DashboardPage() {
       <SimpleGrid columns={{ base: 1, xl: 3 }} gap="5">
         <Box gridColumn={{ xl: "span 2" }}>
           <DataCard
-            title="Orçamentos recentes"
+            title="Pedidos recentes"
             actions={
               <Link asChild textStyle="sm" color="brand.fg" fontWeight="semibold">
-                <NextLink href="/quotes">Ver todos</NextLink>
+                <NextLink href="/orders">Ver todos</NextLink>
               </Link>
             }
           >
-            {recentQuotes.length === 0 ? (
+            {recentOrders.length === 0 ? (
               <Text textStyle="sm" color="fg.muted">
-                Nenhum orçamento ainda.
+                Nenhum pedido ainda.
               </Text>
             ) : (
               <Table.Root size="md">
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>Descrição</Table.ColumnHeader>
+                    <Table.ColumnHeader>Pedido</Table.ColumnHeader>
                     <Table.ColumnHeader>Cliente</Table.ColumnHeader>
                     <Table.ColumnHeader>Status</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="end">Valor</Table.ColumnHeader>
@@ -335,24 +278,26 @@ export default async function DashboardPage() {
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
-                  {recentQuotes.map((q) => (
-                    <Table.Row key={q.id}>
+                  {recentOrders.map((o) => (
+                    <Table.Row key={o.id}>
                       <Table.Cell fontWeight="semibold">
                         <Link asChild color="fg" textDecoration="none">
-                          <NextLink href={`/quotes/${q.id}`}>{q.description}</NextLink>
+                          <NextLink href={`/orders/${o.id}`}>
+                            {formatOrderNumber(o.number)} · {o.title}
+                          </NextLink>
                         </Link>
                       </Table.Cell>
-                      <Table.Cell color="fg.muted">{q.clientName ?? "—"}</Table.Cell>
+                      <Table.Cell color="fg.muted">{o.clientName ?? "—"}</Table.Cell>
                       <Table.Cell>
-                        <Badge colorPalette={quoteStatusPalette[q.status]} variant="subtle">
-                          {quoteStatusLabels[q.status]}
+                        <Badge colorPalette={orderStatusPalette[o.status]} variant="subtle">
+                          {orderStatusLabels[o.status]}
                         </Badge>
                       </Table.Cell>
                       <Table.Cell textAlign="end" fontWeight="semibold">
-                        {formatBRL(q.realPrice * q.quantity)}
+                        {formatBRL(o.total)}
                       </Table.Cell>
                       <Table.Cell textAlign="end" color="fg.muted">
-                        {q.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}
+                        {o.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}
                       </Table.Cell>
                     </Table.Row>
                   ))}

@@ -1,11 +1,16 @@
 "use client"
 
-import { Input, SimpleGrid } from "@chakra-ui/react"
+import { Input, NativeSelect, Separator, SimpleGrid, Text } from "@chakra-ui/react"
 
 import { createPrinter, updatePrinter } from "@/actions/printers"
 import { useEntityFormAction } from "@/lib/hooks/use-entity-form-action"
 import { EntityFormDialog, FormField } from "@/components/chakra/entity-form-dialog"
 import type { printers } from "@/db/schema"
+import {
+  CONNECTION_TYPES,
+  CONNECTION_TYPE_LABELS,
+  DEFAULT_PORTS,
+} from "@/lib/printer-connection"
 
 type Printer = typeof printers.$inferSelect
 
@@ -68,6 +73,60 @@ export function PrinterFormDialog({ printer }: { printer?: Printer }) {
             type="number"
             step="0.01"
             defaultValue={printer?.energyKwh ?? 0.12}
+          />
+        </FormField>
+      </SimpleGrid>
+
+      <Separator />
+      <Text fontWeight="semibold">Integração na rede local</Text>
+      <SimpleGrid columns={2} gap="4">
+        <FormField label="Tipo de conexão">
+          <NativeSelect.Root>
+            <NativeSelect.Field
+              name="connectionType"
+              defaultValue={printer?.connectionType ?? "none"}
+            >
+              {CONNECTION_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {CONNECTION_TYPE_LABELS[type]}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </FormField>
+        <FormField label="IP / hostname">
+          <Input
+            name="host"
+            placeholder="192.168.0.50"
+            defaultValue={printer?.host ?? ""}
+          />
+        </FormField>
+        <FormField label="Porta Moonraker" helperText={`Padrão ${DEFAULT_PORTS.moonraker}`}>
+          <Input
+            name="moonrakerPort"
+            type="number"
+            step="1"
+            placeholder={String(DEFAULT_PORTS.moonraker)}
+            defaultValue={printer?.moonrakerPort ?? ""}
+          />
+        </FormField>
+        <FormField label="Porta Fluidd/Mainsail">
+          <Input
+            name="webUiPort"
+            type="number"
+            step="1"
+            placeholder={String(DEFAULT_PORTS.webUi)}
+            defaultValue={printer?.webUiPort ?? ""}
+          />
+        </FormField>
+        <FormField label="Porta SSH">
+          <Input
+            name="sshPort"
+            type="number"
+            step="1"
+            placeholder={String(DEFAULT_PORTS.ssh)}
+            defaultValue={printer?.sshPort ?? ""}
           />
         </FormField>
       </SimpleGrid>

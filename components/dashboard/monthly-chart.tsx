@@ -21,11 +21,20 @@ function niceScale(max: number) {
 const CHART_H = 200
 
 /**
- * Colunas de uma única série (valor aprovado por mês). Sem legenda — o título
- * do card diz o que é plotado. Rótulo só no mês atual; os demais valores ficam
- * no tooltip e na tabela para leitores de tela.
+ * Colunas de uma única série (valor por mês). Sem legenda — o título do card
+ * diz o que é plotado. Rótulo só no mês atual; os demais valores ficam no
+ * tooltip e na tabela para leitores de tela.
  */
-export function MonthlyChart({ data }: { data: MonthPoint[] }) {
+export function MonthlyChart({
+  data,
+  color = "var(--chart-1)",
+  height = CHART_H,
+}: {
+  data: MonthPoint[]
+  /** Cor da barra — token CSS, ex.: "var(--chart-2)". */
+  color?: string
+  height?: number
+}) {
   const max = Math.max(0, ...data.map((d) => d.value))
   const { top, ticks } = niceScale(max)
   const lastIndex = data.length - 1
@@ -34,13 +43,13 @@ export function MonthlyChart({ data }: { data: MonthPoint[] }) {
     <Box>
       <Flex gap="3" aria-hidden>
         {/* Eixo Y */}
-        <Box position="relative" h={`${CHART_H}px`} w="12" flexShrink="0">
+        <Box position="relative" h={`${height}px`} w="12" flexShrink="0">
           {ticks.map((t) => (
             <Text
               key={t}
               position="absolute"
               right="0"
-              bottom={`${(t / top) * CHART_H}px`}
+              bottom={`${(t / top) * height}px`}
               transform="translateY(50%)"
               textStyle="xs"
               color="fg.muted"
@@ -50,14 +59,14 @@ export function MonthlyChart({ data }: { data: MonthPoint[] }) {
           ))}
         </Box>
 
-        <Box position="relative" flex="1" h={`${CHART_H}px`}>
+        <Box position="relative" flex="1" h={`${height}px`}>
           {/* Grade: linhas finas e discretas */}
           {ticks.map((t) => (
             <Box
               key={t}
               position="absolute"
               insetX="0"
-              bottom={`${(t / top) * CHART_H}px`}
+              bottom={`${(t / top) * height}px`}
               borderTopWidth="1px"
               borderColor="border"
             />
@@ -65,7 +74,7 @@ export function MonthlyChart({ data }: { data: MonthPoint[] }) {
 
           <Flex position="absolute" inset="0" align="end">
             {data.map((d, i) => {
-              const h = top > 0 ? (d.value / top) * CHART_H : 0
+              const h = top > 0 ? (d.value / top) * height : 0
               return (
                 <Tooltip.Root key={d.key} openDelay={0} closeDelay={0} positioning={{ placement: "top" }}>
                   <Tooltip.Trigger asChild>
@@ -92,7 +101,7 @@ export function MonthlyChart({ data }: { data: MonthPoint[] }) {
                         h={`${Math.max(h, d.value > 0 ? 2 : 0)}px`}
                         roundedTop="4px"
                         transition="opacity 0.15s"
-                        style={{ backgroundColor: "var(--chart-1)" }}
+                        style={{ backgroundColor: color }}
                       />
                     </Flex>
                   </Tooltip.Trigger>

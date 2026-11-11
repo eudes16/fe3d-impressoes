@@ -3,7 +3,7 @@ import { Box, Flex, HStack, Heading, Text } from "@chakra-ui/react"
 /**
  * Barra de título dentro da página (h2) — o h1 com o nome da seção fica no
  * header global (AppHeaderBar). Usada onde a página tem um nome próprio,
- * como o detalhe de um orçamento.
+ * como o detalhe de um projeto.
  */
 export function PageHeader({
   title,

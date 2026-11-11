@@ -1,11 +1,30 @@
-import { asc } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { db } from "@/db"
-import { clients, printers, filaments, consumables, profiles, settings } from "@/db/schema"
-import { Stack } from "@chakra-ui/react"
+import { clients, printers, filaments, consumables, profiles, settings, orders } from "@/db/schema"
+import { Alert, Stack } from "@chakra-ui/react"
+import { isUuid, type SearchParams } from "@/lib/list-params"
+import { formatOrderNumber } from "@/lib/validation/order"
+import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
 import { QuoteForm } from "@/components/quotes/quote-form"
 import type { QuoteFormValues } from "@/lib/validation/quote"
 
-export default async function NewQuotePage() {
+export default async function NewQuotePage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>
+}) {
+  // ?order=<id>: projeto aberto a partir de um pedido — já nasce vinculado.
+  const orderParam = (await searchParams).order
+  const orderId = typeof orderParam === "string" && isUuid(orderParam) ? orderParam : null
+  const [order] = orderId
+    ? await db
+        .select({ id: orders.id, number: orders.number, title: orders.title, clientId: orders.clientId, status: orders.status })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .limit(1)
+    : []
+  const linkOrder = order && QUOTE_EDITABLE_STATUSES.includes(order.status) ? order : null
+
   const [clientRows, printerRows, filamentRows, consumableRows, teamRows, settingsRows] =
     await Promise.all([
       db.select().from(clients).orderBy(asc(clients.name)),
@@ -17,7 +36,8 @@ export default async function NewQuotePage() {
     ])
 
   const defaultValues: QuoteFormValues = {
-    clientId: null,
+    clientId: linkOrder?.clientId ?? null,
+    orderId: linkOrder?.id ?? null,
     printerId: "",
     assignedUserId: null,
     description: "",
@@ -43,6 +63,16 @@ export default async function NewQuotePage() {
 
   return (
     <Stack gap="4">
+      {linkOrder ? (
+        <Alert.Root status="info" rounded="l3">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>
+              Este projeto será vinculado ao pedido {formatOrderNumber(linkOrder.number)} · {linkOrder.title}
+            </Alert.Title>
+          </Alert.Content>
+        </Alert.Root>
+      ) : null}
       <QuoteForm
         defaultValues={defaultValues}
         clients={clientRows}

@@ -42,5 +42,17 @@ export const pdfStyles = StyleSheet.create({
   tableRow: { flexDirection: "row", marginBottom: 2 },
   colName: { flex: 3 },
   colValue: { flex: 1, textAlign: "right" },
+  // Tabela de itens do PDF do pedido.
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 4,
+    borderBottom: "0.5 solid #ddd",
+  },
+  itemNameCell: { flex: 4, flexDirection: "row", alignItems: "center", gap: 6 },
+  itemThumb: { width: 32, height: 32, objectFit: "cover" },
+  itemName: { flex: 4 },
+  itemNum: { flex: 1, textAlign: "right" },
+  itemMoney: { flex: 2, textAlign: "right" },
   footer: { marginTop: 24, fontSize: 8, color: "#999", textAlign: "center" },
 })

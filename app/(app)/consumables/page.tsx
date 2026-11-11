@@ -68,7 +68,7 @@ export default async function ConsumablesPage({
   return (
     <DataCard
       title="Itens consumíveis"
-      description="Chaveiros, luminárias e outros itens usados em orçamentos."
+      description="Chaveiros, luminárias e outros itens usados em projetos."
       actions={<ConsumableFormDialog />}
     >
       <Stack gap="4">

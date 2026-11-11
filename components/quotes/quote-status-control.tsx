@@ -13,37 +13,37 @@ import {
   Portal,
   Stack,
   Text,
-  Textarea,
 } from "@chakra-ui/react"
-import { ArrowLeft, ArrowRight, Ban, EllipsisVertical } from "lucide-react"
-
-import { changeQuoteStatus } from "@/actions/quotes"
-import { toast } from "@/components/chakra/toaster"
-import { FormField } from "@/components/chakra/entity-form-dialog"
 import {
-  REJECTION_REASON_MIN,
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  Bookmark,
+  BookmarkX,
+  CircleCheck,
+  Copy,
+  EllipsisVertical,
+  PencilLine,
+} from "lucide-react"
+
+import { changeQuoteStatus, cloneQuote, setQuoteTemplate } from "@/actions/quotes"
+import { toast } from "@/components/chakra/toaster"
+import {
   STATUS_TRANSITIONS,
-  nextStatus,
-  previousStatus,
+  transitionDescription,
   transitionLabel,
   type QuoteStatus,
 } from "@/lib/quote-status"
 import { quoteStatusLabels, quoteStatusPalette } from "@/lib/validation/quote"
 
-function transitionDescription(from: QuoteStatus, to: QuoteStatus) {
-  switch (to) {
-    case "in_production":
-      return "O estoque de filamentos e consumíveis deste orçamento será baixado. Depois disso ele só poderá ir para Concluído."
-    case "completed":
-      return "Concluído é um status final — não será possível alterar depois."
-    case "rejected":
-      return "Rejeitado é um status final — não será possível alterar depois."
-    default:
-      return `O orçamento passará de "${quoteStatusLabels[from]}" para "${quoteStatusLabels[to]}".`
-  }
+function TransitionIcon({ from, to }: { from: QuoteStatus; to: QuoteStatus }) {
+  if (to === "archived") return <Archive size={14} />
+  if (from === "archived") return <ArchiveRestore size={14} />
+  if (to === "ready") return <CircleCheck size={14} />
+  return <PencilLine size={14} />
 }
 
-/** Confirmação de mudança de status (com motivo obrigatório ao rejeitar). */
+/** Confirmação de mudança de status. */
 function StatusChangeDialog({
   quoteId,
   from,
@@ -57,32 +57,17 @@ function StatusChangeDialog({
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
-  const [reason, setReason] = useState("")
-  const [reasonError, setReasonError] = useState<string | null>(null)
-
-  const rejecting = to === "rejected"
-
-  function close() {
-    setReason("")
-    setReasonError(null)
-    onClose()
-  }
 
   function confirm() {
     if (!to) return
-    if (rejecting && reason.trim().length < REJECTION_REASON_MIN) {
-      setReasonError("Informe o motivo da rejeição.")
-      return
-    }
     startTransition(async () => {
-      const result = await changeQuoteStatus(quoteId, to, rejecting ? reason : undefined)
+      const result = await changeQuoteStatus(quoteId, to)
       if (result.error) {
         toast.error(result.error)
         return
       }
-      result.warnings?.forEach((w) => toast.warning(w))
-      toast.success(`Status alterado para "${quoteStatusLabels[to]}".`)
-      close()
+      toast.success(`Projeto em "${quoteStatusLabels[to]}".`)
+      onClose()
       router.refresh()
     })
   }
@@ -92,7 +77,7 @@ function StatusChangeDialog({
       role="alertdialog"
       open={to !== null}
       onOpenChange={(e) => {
-        if (!e.open && !pending) close()
+        if (!e.open && !pending) onClose()
       }}
       placement="center"
     >
@@ -119,31 +104,14 @@ function StatusChangeDialog({
                     <Text color="fg.muted" textStyle="sm">
                       {transitionDescription(from, to)}
                     </Text>
-                    {rejecting ? (
-                      <FormField label="Motivo da rejeição" required errorText={reasonError}>
-                        <Textarea
-                          value={reason}
-                          onChange={(e) => {
-                            setReason(e.target.value)
-                            if (reasonError) setReasonError(null)
-                          }}
-                          placeholder="Ex.: cliente achou o valor alto"
-                          autoFocus
-                        />
-                      </FormField>
-                    ) : null}
                   </Stack>
                 </Dialog.Body>
                 <Dialog.Footer>
-                  <Button variant="outline" onClick={close} disabled={pending}>
+                  <Button variant="outline" onClick={onClose} disabled={pending}>
                     Cancelar
                   </Button>
-                  <Button
-                    colorPalette={rejecting ? "red" : undefined}
-                    loading={pending}
-                    onClick={confirm}
-                  >
-                    {rejecting ? "Rejeitar orçamento" : "Confirmar"}
+                  <Button loading={pending} onClick={confirm}>
+                    Confirmar
                   </Button>
                 </Dialog.Footer>
               </>
@@ -158,52 +126,27 @@ function StatusChangeDialog({
   )
 }
 
-/** Botões Voltar / Rejeitar / Avançar — tela de detalhes do orçamento. */
-export function QuoteStatusButtons({
-  quoteId,
-  status,
-}: {
-  quoteId: string
-  status: QuoteStatus
-}) {
+/** Botões de status — tela de detalhes do projeto. */
+export function QuoteStatusButtons({ quoteId, status }: { quoteId: string; status: QuoteStatus }) {
   const [target, setTarget] = useState<QuoteStatus | null>(null)
-  const prev = previousStatus(status)
-  const next = nextStatus(status)
-  const canReject = STATUS_TRANSITIONS[status].includes("rejected")
-
-  if (!prev && !next && !canReject) return null
+  // "Pronto" é a ação principal; as demais ficam como outline.
+  const allowed = STATUS_TRANSITIONS[status]
+  const options = [...allowed.filter((s) => s !== "ready"), ...allowed.filter((s) => s === "ready")]
 
   return (
     <>
-      {prev ? (
-        <Button variant="outline" size="sm" onClick={() => setTarget(prev)}>
-          <ArrowLeft />
-          {transitionLabel(status, prev)}
-        </Button>
-      ) : null}
-      {canReject ? (
+      {options.map((to) => (
         <Button
-          variant="outline"
+          key={to}
           size="sm"
-          colorPalette="red"
-          onClick={() => setTarget("rejected")}
+          variant={to === "ready" ? "solid" : "outline"}
+          onClick={() => setTarget(to)}
         >
-          <Ban />
-          Rejeitar
+          <TransitionIcon from={status} to={to} />
+          {transitionLabel(status, to)}
         </Button>
-      ) : null}
-      {next ? (
-        <Button size="sm" onClick={() => setTarget(next)}>
-          {transitionLabel(status, next)}
-          <ArrowRight />
-        </Button>
-      ) : null}
-      <StatusChangeDialog
-        quoteId={quoteId}
-        from={status}
-        to={target}
-        onClose={() => setTarget(null)}
-      />
+      ))}
+      <StatusChangeDialog quoteId={quoteId} from={status} to={target} onClose={() => setTarget(null)} />
     </>
   )
 }
@@ -212,58 +155,72 @@ export function QuoteStatusButtons({
 export function QuoteStatusMenu({
   quoteId,
   status,
+  isTemplate,
 }: {
   quoteId: string
   status: QuoteStatus
+  isTemplate: boolean
 }) {
+  const router = useRouter()
   const [target, setTarget] = useState<QuoteStatus | null>(null)
-  const next = nextStatus(status)
-  const prev = previousStatus(status)
-  const canReject = STATUS_TRANSITIONS[status].includes("rejected")
-  const options = [next, prev].filter((s): s is QuoteStatus => s !== null)
+  const [, startClone] = useTransition()
+  const [, startTemplate] = useTransition()
 
-  if (options.length === 0 && !canReject) return null
+  function handleClone() {
+    startClone(async () => {
+      const result = await cloneQuote(quoteId)
+      if (result.error) {
+        toast.error(result.error)
+        return
+      }
+      toast.success("Projeto duplicado.")
+      router.push(`/projects/${result.id}`)
+    })
+  }
+
+  function handleToggleTemplate() {
+    startTemplate(async () => {
+      const result = await setQuoteTemplate(quoteId, !isTemplate)
+      if (result.error) {
+        toast.error(result.error)
+        return
+      }
+      toast.success(isTemplate ? "Modelo removido." : "Marcado como modelo.")
+      router.refresh()
+    })
+  }
 
   return (
     <>
       <Menu.Root positioning={{ placement: "bottom-end" }}>
         <Menu.Trigger asChild>
-          <IconButton variant="ghost" size="sm" aria-label="Mudar status">
+          <IconButton variant="ghost" size="sm" aria-label="Mais ações">
             <EllipsisVertical />
           </IconButton>
         </Menu.Trigger>
         <Portal>
           <Menu.Positioner>
             <Menu.Content minW="52">
-              {options.map((to) => (
+              {STATUS_TRANSITIONS[status].map((to) => (
                 <Menu.Item key={to} value={to} onSelect={() => setTarget(to)}>
-                  {to === prev ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}
+                  <TransitionIcon from={status} to={to} />
                   {transitionLabel(status, to)}
                 </Menu.Item>
               ))}
-              {canReject ? (
-                <>
-                  {options.length > 0 ? <Menu.Separator /> : null}
-                  <Menu.Item
-                    value="rejected"
-                    color="fg.error"
-                    onSelect={() => setTarget("rejected")}
-                  >
-                    <Ban size={14} />
-                    Rejeitar
-                  </Menu.Item>
-                </>
-              ) : null}
+              <Menu.Separator />
+              <Menu.Item value="clone" onSelect={handleClone}>
+                <Copy size={14} />
+                Clonar
+              </Menu.Item>
+              <Menu.Item value="template" onSelect={handleToggleTemplate}>
+                {isTemplate ? <BookmarkX size={14} /> : <Bookmark size={14} />}
+                {isTemplate ? "Remover modelo" : "Marcar como modelo"}
+              </Menu.Item>
             </Menu.Content>
           </Menu.Positioner>
         </Portal>
       </Menu.Root>
-      <StatusChangeDialog
-        quoteId={quoteId}
-        from={status}
-        to={target}
-        onClose={() => setTarget(null)}
-      />
+      <StatusChangeDialog quoteId={quoteId} from={status} to={target} onClose={() => setTarget(null)} />
     </>
   )
 }

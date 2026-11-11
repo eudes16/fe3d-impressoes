@@ -1,5 +1,5 @@
 import { asc, count, desc, ilike } from "drizzle-orm"
-import { HStack, Stack, Table } from "@chakra-ui/react"
+import { HStack, Link, Stack, Table, Text } from "@chakra-ui/react"
 import { db } from "@/db"
 import { printers } from "@/db/schema"
 import { deletePrinter } from "@/actions/printers"
@@ -7,6 +7,7 @@ import { PrinterFormDialog } from "@/components/printers/printer-form-dialog"
 import { ConfirmDeleteButton } from "@/components/chakra/confirm-delete-button"
 import { DataCard } from "@/components/chakra/data-card"
 import { formatBRL } from "@/lib/format"
+import { CONNECTION_TYPE_LABELS, printerWebUiUrl } from "@/lib/printer-connection"
 import { likePattern, parseList, type SearchParams } from "@/lib/list-params"
 import { ListToolbar } from "@/components/list/list-toolbar"
 import { ListPagination } from "@/components/list/list-pagination"
@@ -52,7 +53,7 @@ export default async function PrintersPage({
   return (
     <DataCard
       title="Impressoras cadastradas"
-      description="Preço, depreciação, manutenção e consumo de energia."
+      description="Preço, depreciação, manutenção, consumo de energia e integração na rede local."
       actions={<PrinterFormDialog />}
     >
       <Stack gap="4">
@@ -69,13 +70,14 @@ export default async function PrintersPage({
               <SortHeader list={list} sortKey="energy" firstDir="desc">
                 Energia (kWh/h)
               </SortHeader>
+              <Table.ColumnHeader>Rede</Table.ColumnHeader>
               <Table.ColumnHeader w="1" />
             </Table.Row>
           </Table.Header>
           <Table.Body>
             {rows.length === 0 ? (
               <Table.Row bg="transparent">
-                <Table.Cell colSpan={5} textAlign="center" color="fg.muted">
+                <Table.Cell colSpan={6} textAlign="center" color="fg.muted">
                   {where ? "Nenhuma impressora encontrada." : "Nenhuma impressora cadastrada."}
                 </Table.Cell>
               </Table.Row>
@@ -86,6 +88,9 @@ export default async function PrintersPage({
                   <Table.Cell>{formatBRL(printer.price)}</Table.Cell>
                   <Table.Cell>R$ {(printer.depreciationRate ?? 0).toFixed(4)}</Table.Cell>
                   <Table.Cell>{printer.energyKwh}</Table.Cell>
+                  <Table.Cell>
+                    <PrinterNetworkCell printer={printer} />
+                  </Table.Cell>
                   <Table.Cell>
                     <HStack gap="1">
                       <PrinterFormDialog printer={printer} />
@@ -104,5 +109,23 @@ export default async function PrintersPage({
         <ListPagination list={list} total={total} />
       </Stack>
     </DataCard>
+  )
+}
+
+function PrinterNetworkCell({ printer }: { printer: typeof printers.$inferSelect }) {
+  const webUi = printerWebUiUrl(printer)
+  if (!webUi) return <Text color="fg.muted">—</Text>
+  const type = printer.connectionType as keyof typeof CONNECTION_TYPE_LABELS
+  return (
+    <Stack gap="0">
+      <Link href={webUi} target="_blank" rel="noreferrer" colorPalette="brand">
+        {printer.host}
+        {printer.webUiPort ? `:${printer.webUiPort}` : ""}
+      </Link>
+      <Text textStyle="xs" color="fg.muted">
+        {CONNECTION_TYPE_LABELS[type] ?? printer.connectionType}
+        {printer.moonrakerPort ? ` · API :${printer.moonrakerPort}` : ""}
+      </Text>
+    </Stack>
   )
 }

@@ -1,3 +1,4 @@
+import NextLink from "next/link"
 import { asc, eq } from "drizzle-orm"
 import { notFound } from "next/navigation"
 import { db } from "@/db"
@@ -12,8 +13,10 @@ import {
   quoteFilamentItems,
   quoteConsumableItems,
   quotePlateItems,
+  orders,
 } from "@/db/schema"
-import { Alert, Badge, Stack } from "@chakra-ui/react"
+import { Alert, Badge, HStack, Stack } from "@chakra-ui/react"
+import { formatOrderNumber } from "@/lib/validation/order"
 import { PageHeader } from "@/components/chakra/page-header"
 import { QuoteForm } from "@/components/quotes/quote-form"
 import { QuoteActions } from "@/components/quotes/quote-actions"
@@ -59,6 +62,14 @@ export default async function QuoteDetailPage({
 
   if (!quote) notFound()
 
+  const [order] = quote.orderId
+    ? await db
+        .select({ id: orders.id, number: orders.number })
+        .from(orders)
+        .where(eq(orders.id, quote.orderId))
+        .limit(1)
+    : []
+
   const defaultValues: QuoteFormValues = {
     clientId: quote.clientId,
     printerId: quote.printerId,
@@ -99,21 +110,33 @@ export default async function QuoteDetailPage({
       <PageHeader
         title={quote.description}
         badge={
-          <Badge colorPalette={quoteStatusPalette[quote.status]} variant="subtle">
-            {quoteStatusLabels[quote.status]}
-          </Badge>
+          <HStack gap="1.5">
+            <Badge colorPalette={quoteStatusPalette[quote.status]} variant="subtle">
+              {quoteStatusLabels[quote.status]}
+            </Badge>
+            {order ? (
+              <Badge colorPalette="purple" variant="outline" asChild>
+                <NextLink href={`/orders/${order.id}`}>Pedido {formatOrderNumber(order.number)}</NextLink>
+              </Badge>
+            ) : null}
+            {quote.isTemplate ? (
+              <Badge colorPalette="purple" variant="subtle">
+                Modelo
+              </Badge>
+            ) : null}
+          </HStack>
         }
       >
-        <QuoteActions quoteId={quote.id} status={quote.status} />
+        <QuoteActions quoteId={quote.id} status={quote.status} isTemplate={quote.isTemplate} />
       </PageHeader>
 
-      {quote.status === "rejected" ? (
-        <Alert.Root status="error" rounded="l3">
+      {quote.status === "archived" ? (
+        <Alert.Root status="warning" rounded="l3">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>Orçamento rejeitado</Alert.Title>
+            <Alert.Title>Projeto arquivado</Alert.Title>
             <Alert.Description>
-              {quote.rejectionReason || "Motivo não informado."}
+              Não aparece na listagem padrão e não entra no total dos pedidos.
             </Alert.Description>
           </Alert.Content>
         </Alert.Root>

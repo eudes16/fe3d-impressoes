@@ -45,6 +45,37 @@ export async function createClientRecord(
   return null
 }
 
+/**
+ * Cadastro rápido a partir de outra tela (ex.: pedido) — devolve o cliente
+ * criado para já ser selecionado.
+ */
+export async function createClientInline(values: {
+  name: string
+  email?: string | null
+  phone?: string | null
+}): Promise<{ error?: string; client?: { id: string; name: string } }> {
+  const profile = await requireProfile()
+  const parsed = clientSchema.safeParse(values)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." }
+  }
+  try {
+    const [client] = await db
+      .insert(clients)
+      .values({
+        ...parsed.data,
+        email: parsed.data.email || null,
+        phone: parsed.data.phone || null,
+        createdBy: profile.id,
+      })
+      .returning({ id: clients.id, name: clients.name })
+    revalidatePath("/clients")
+    return { client }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Erro ao salvar." }
+  }
+}
+
 export async function updateClient(
   id: string,
   _prevState: ClientActionState,

@@ -12,6 +12,7 @@ import { saveQuote } from "@/actions/quotes"
 import { parseGcode3mf, matchFilament } from "@/lib/parser3mf"
 import { parseGcode } from "@/lib/parserGcode"
 import { filamentSelectItem, consumableLabel } from "@/lib/filament-label"
+import { formatHours } from "@/lib/format"
 import {
   quoteFormSchema,
   type QuoteFormValues,
@@ -256,8 +257,8 @@ export function QuoteForm({
         toast.error(result.error)
         return
       }
-      toast.success("Orçamento salvo.")
-      router.push(`/quotes/${result.id}`)
+      toast.success("Projeto salvo.")
+      router.push(`/projects/${result.id}`)
       router.refresh()
     })
   }
@@ -521,7 +522,7 @@ export function QuoteForm({
                   <Table.Header>
                     <Table.Row bg="transparent">
                       <Table.ColumnHeader>Prato</Table.ColumnHeader>
-                      <Table.ColumnHeader>Tempo (h)</Table.ColumnHeader>
+                      <Table.ColumnHeader>Tempo</Table.ColumnHeader>
                       <Table.ColumnHeader>Peso (g)</Table.ColumnHeader>
                       <Table.ColumnHeader w="1" />
                     </Table.Row>
@@ -530,7 +531,7 @@ export function QuoteForm({
                     {plateFields.fields.map((field, index) => (
                       <Table.Row key={field.id} bg="transparent">
                         <Table.Cell>{field.label}</Table.Cell>
-                        <Table.Cell>{field.printTimeH.toFixed(2)}</Table.Cell>
+                        <Table.Cell>{formatHours(field.printTimeH)}</Table.Cell>
                         <Table.Cell>{field.weightG.toFixed(0)}</Table.Cell>
                         <Table.Cell>
                           <RemoveButton onClick={() => plateFields.remove(index)} />
@@ -538,6 +539,22 @@ export function QuoteForm({
                       </Table.Row>
                     ))}
                   </Table.Body>
+                  <Table.Footer>
+                    <Table.Row bg="transparent" fontWeight="semibold">
+                      <Table.Cell>Total</Table.Cell>
+                      <Table.Cell>
+                        {formatHours(
+                          plateFields.fields.reduce((sum, f) => sum + f.printTimeH, 0),
+                        )}
+                      </Table.Cell>
+                      <Table.Cell>
+                        {plateFields.fields
+                          .reduce((sum, f) => sum + f.weightG, 0)
+                          .toFixed(0)}
+                      </Table.Cell>
+                      <Table.Cell />
+                    </Table.Row>
+                  </Table.Footer>
                 </Table.Root>
               </Card.Body>
             </Card.Root>
@@ -613,7 +630,7 @@ export function QuoteForm({
             loading={pending}
             loadingText="Salvando..."
           >
-            Salvar orçamento
+            Salvar projeto
           </Button>
         </Stack>
 

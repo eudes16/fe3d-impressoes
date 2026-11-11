@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { pgSchema, uuid, text, numeric, timestamp } from "drizzle-orm/pg-core"
+import { pgSchema, uuid, text, numeric, integer, boolean, timestamp, index } from "drizzle-orm/pg-core"
 
 export const catalog = pgSchema("catalog")
 
@@ -23,6 +23,14 @@ export const printers = catalog.table("printers", {
   depreciationRate: numeric("depreciation_rate", { mode: "number" }).generatedAlwaysAs(
     sql`(price + service_cost) / NULLIF(depreciation_hours, 0)`
   ),
+  // Integração direta na rede local. "none" = sem integração; "moonraker" =
+  // Klipper com Moonraker exposto (SparkX i7 com root, Kobra S1 com Rinkhals).
+  connectionType: text("connection_type").notNull().default("none"),
+  host: text("host"),
+  moonrakerPort: integer("moonraker_port"),
+  // Porta da interface web (Fluidd/Mainsail).
+  webUiPort: integer("web_ui_port"),
+  sshPort: integer("ssh_port"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -84,3 +92,33 @@ export const consumables = catalog.table("consumables", {
     .notNull()
     .defaultNow(),
 })
+
+// Posters de divulgação dos produtos impressos, exibidos no carrossel da
+// vitrine pública (/vitrine). Sem vínculo com orçamentos.
+export const posters = catalog.table(
+  "posters",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description"),
+    // Caminho do arquivo no bucket público "posters" do Supabase Storage.
+    imagePath: text("image_path").notNull(),
+    // Link opcional ao clicar no poster (WhatsApp, Instagram, loja...).
+    linkUrl: text("link_url"),
+    active: boolean("active").notNull().default(true),
+    // Destaques aparecem primeiro no carrossel, com selo.
+    featured: boolean("featured").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    // Período de exibição opcional — fora dele o poster some da vitrine
+    // mesmo ativo (ex.: campanha de Dia das Mães).
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("posters_active_order_idx").on(t.active, t.featured, t.sortOrder)]
+)

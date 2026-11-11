@@ -4,7 +4,10 @@ import {
   text,
   numeric,
   integer,
+  boolean,
   timestamp,
+  date,
+  index,
 } from "drizzle-orm/pg-core"
 import { profiles } from "./core"
 import { clients } from "./crm"
@@ -12,13 +15,12 @@ import { printers, filaments, consumables } from "./catalog"
 
 export const sales = pgSchema("sales")
 
+// "quotes" aparece como "Projetos" na interface: a ficha técnica + custo de
+// uma peça. A esteira de produção/venda é do pedido (orders).
 export const quoteStatusEnum = sales.enum("quote_status", [
   "draft",
-  "sent",
-  "approved",
-  "in_production",
-  "completed",
-  "rejected",
+  "ready",
+  "archived",
 ])
 
 export const stockItemTypeEnum = sales.enum("stock_item_type", [
@@ -26,9 +28,68 @@ export const stockItemTypeEnum = sales.enum("stock_item_type", [
   "consumable",
 ])
 
+export const orderStatusEnum = sales.enum("order_status", [
+  "requested",
+  "quoted",
+  "in_production",
+  "produced",
+  "delivered",
+  "cancelled",
+])
+
+// A ordem dos valores é a ordem de ordenação no Postgres (baixa → urgente).
+export const orderPriorityEnum = sales.enum("order_priority", [
+  "low",
+  "medium",
+  "high",
+  "urgent",
+])
+
+// Pedido: agrupa um ou mais orçamentos de um cliente e é a base do
+// financeiro. O status anda numa esteira (ver lib/order-status).
+export const orders = sales.table(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Número sequencial legível (#0001) — o uuid fica só para as rotas.
+    number: integer("number").notNull().generatedAlwaysAsIdentity(),
+    title: text("title").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, {
+      onDelete: "set null",
+    }),
+    status: orderStatusEnum("status").notNull().default("requested"),
+    priority: orderPriorityEnum("priority").notNull().default("medium"),
+    // Prazo combinado com o cliente.
+    dueDate: date("due_date", { mode: "string" }),
+    // Desconto em R$ sobre a soma dos orçamentos.
+    discount: numeric("discount", { mode: "number" }).notNull().default(0),
+    notes: text("notes"),
+    // Preenchido ao cancelar (obrigatório nessa transição).
+    cancellationReason: text("cancellation_reason"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("orders_status_idx").on(t.status),
+    index("orders_created_at_idx").on(t.createdAt),
+  ]
+)
+
 export const quotes = sales.table("quotes", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id").references(() => clients.id, {
+    onDelete: "set null",
+  }),
+  // Pedido ao qual o orçamento pertence (um orçamento, no máximo um pedido).
+  orderId: uuid("order_id").references(() => orders.id, {
     onDelete: "set null",
   }),
   printerId: uuid("printer_id")
@@ -68,8 +129,15 @@ export const quotes = sales.table("quotes", {
   realPrice: numeric("real_price", { mode: "number" }).notNull().default(0),
   quantity: integer("quantity").notNull().default(1),
   status: quoteStatusEnum("status").notNull().default("draft"),
-  // Preenchido ao rejeitar (obrigatório nessa transição — ver lib/quote-status).
+  // Legado: motivo de quando o orçamento podia ser "rejeitado". Não é mais
+  // preenchido; fica só para não perder o histórico.
   rejectionReason: text("rejection_reason"),
+  // Quando o estoque deste projeto foi baixado (o pedido entrou em produção).
+  // Garante uma única baixa, mesmo se o pedido voltar e avançar na esteira.
+  stockDeductedAt: timestamp("stock_deducted_at", { withTimezone: true }),
+  // Modelo reutilizável: fica fora das métricas e da listagem padrão, só
+  // serve de base para clonar orçamentos reais (ver actions/quotes.cloneQuote).
+  isTemplate: boolean("is_template").notNull().default(false),
 
   thumbnailUrl: text("thumbnail_url"),
   modelName: text("model_name"),
@@ -88,7 +156,7 @@ export const quotes = sales.table("quotes", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-})
+}, (t) => [index("quotes_order_id_idx").on(t.orderId)])
 
 export const quoteFilamentItems = sales.table("quote_filament_items", {
   id: uuid("id").primaryKey().defaultRandom(),

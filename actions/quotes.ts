@@ -1,6 +1,6 @@
 "use server"
 
-import { eq, sql } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { db } from "@/db"
 import {
@@ -8,21 +8,17 @@ import {
   quoteFilamentItems,
   quoteConsumableItems,
   quotePlateItems,
-  stockMovements,
-  filaments,
-  consumables,
+  orders,
 } from "@/db/schema"
+import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
+import { formatOrderNumber } from "@/lib/validation/order"
 import { requireProfile } from "@/lib/current-user"
 import { quoteFormSchema, quoteStatusLabels, type QuoteFormValues } from "@/lib/validation/quote"
-import {
-  REJECTION_REASON_MIN,
-  canTransition,
-  type QuoteStatus,
-} from "@/lib/quote-status"
+import { canTransition, type QuoteStatus } from "@/lib/quote-status"
 
 export type QuoteActionResult = { error?: string; id?: string }
 
-// O status não sai daqui: orçamento novo nasce "Rascunho" (default do banco)
+// O status não sai daqui: projeto novo nasce "Rascunho" (default do banco)
 // e as mudanças passam só por changeQuoteStatus, que valida as transições.
 function quoteColumns(data: QuoteFormValues) {
   return {
@@ -60,6 +56,23 @@ export async function saveQuote(
   }
   const data = parsed.data
 
+  // Projeto novo criado a partir de um pedido já nasce vinculado a ele.
+  let orderId: string | null = null
+  if (!quoteId && data.orderId) {
+    const [order] = await db
+      .select({ id: orders.id, number: orders.number, status: orders.status })
+      .from(orders)
+      .where(eq(orders.id, data.orderId))
+      .limit(1)
+    if (!order) return { error: "Pedido não encontrado." }
+    if (!QUOTE_EDITABLE_STATUSES.includes(order.status)) {
+      return {
+        error: `O pedido ${formatOrderNumber(order.number)} não aceita novos projetos neste status.`,
+      }
+    }
+    orderId = order.id
+  }
+
   const id = await db.transaction(async (tx) => {
     let currentId = quoteId
 
@@ -81,7 +94,7 @@ export async function saveQuote(
     } else {
       const [inserted] = await tx
         .insert(quotes)
-        .values({ ...quoteColumns(data), createdBy: profile.id })
+        .values({ ...quoteColumns(data), orderId, createdBy: profile.id })
         .returning({ id: quotes.id })
       currentId = inserted.id
     }
@@ -105,159 +118,174 @@ export async function saveQuote(
     return currentId!
   })
 
-  revalidatePath("/quotes")
-  revalidatePath(`/quotes/${id}`)
+  revalidatePath("/projects")
+  revalidatePath(`/projects/${id}`)
+  revalidatePath("/orders", "layout")
   return { id }
 }
 
 export async function deleteQuote(id: string) {
   await requireProfile()
   await db.delete(quotes).where(eq(quotes.id, id))
-  revalidatePath("/quotes")
+  revalidatePath("/projects")
 }
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
-
-// Baixa o estoque de filamento/consumível usado no orçamento (entrada em
-// produção). Não bloqueia em caso de saldo insuficiente — apenas avisa, já
-// que a baixa em si (e o registro no ledger) deve acontecer de qualquer
-// forma para refletir o que foi de fato consumido.
-async function deductStock(
-  tx: Tx,
-  quote: typeof quotes.$inferSelect,
-  profileId: string
-): Promise<string[]> {
-  const quoteId = quote.id
-  const [filamentItems, consumableItems] = await Promise.all([
-    tx
-      .select()
-      .from(quoteFilamentItems)
-      .where(eq(quoteFilamentItems.quoteId, quoteId)),
-    tx
-      .select()
-      .from(quoteConsumableItems)
-      .where(eq(quoteConsumableItems.quoteId, quoteId)),
-  ])
-
-  const warnings: string[] = []
-
-  for (const item of filamentItems) {
-    const totalG = item.weightG * quote.quantity
-    const [filament] = await tx
-      .select()
-      .from(filaments)
-      .where(eq(filaments.id, item.filamentId))
-      .limit(1)
-    if (filament && filament.remainingWeightG - totalG < 0) {
-      warnings.push(
-        `Estoque insuficiente de "${filament.name}" (faltam ${(
-          totalG - filament.remainingWeightG
-        ).toFixed(0)}g).`
-      )
-    }
-    await tx
-      .update(filaments)
-      .set({ remainingWeightG: sql`${filaments.remainingWeightG} - ${totalG}` })
-      .where(eq(filaments.id, item.filamentId))
-    await tx.insert(stockMovements).values({
-      itemType: "filament",
-      filamentId: item.filamentId,
-      quoteId,
-      deltaQty: -totalG,
-      reason: "quote_production",
-      createdBy: profileId,
-    })
-  }
-
-  for (const item of consumableItems) {
-    const totalQty = item.quantity * quote.quantity
-    const [consumable] = await tx
-      .select()
-      .from(consumables)
-      .where(eq(consumables.id, item.consumableId))
-      .limit(1)
-    if (consumable && consumable.quantity - totalQty < 0) {
-      warnings.push(
-        `Estoque insuficiente de "${consumable.name}" (faltam ${(
-          totalQty - consumable.quantity
-        ).toFixed(0)}).`
-      )
-    }
-    await tx
-      .update(consumables)
-      .set({ quantity: sql`${consumables.quantity} - ${totalQty}` })
-      .where(eq(consumables.id, item.consumableId))
-    await tx.insert(stockMovements).values({
-      itemType: "consumable",
-      consumableId: item.consumableId,
-      quoteId,
-      deltaQty: -totalQty,
-      reason: "quote_production",
-      createdBy: profileId,
-    })
-  }
-
-  return warnings
-}
-
-export type ChangeStatusResult = { error?: string; warnings?: string[] }
 
 /**
- * Única forma de mudar o status de um orçamento. Valida a transição contra o
- * status atual no banco (não confia no que a tela mostrava), exige motivo ao
- * rejeitar e dá baixa no estoque ao entrar em produção.
+ * Duplica um projeto (dados + itens de filamento/consumível/placa). O
+ * clone sempre nasce "Rascunho", sem motivo de rejeição e sem baixar
+ * estoque — é só uma cópia editável do que foi preenchido.
+ */
+export async function cloneQuote(id: string): Promise<QuoteActionResult> {
+  const profile = await requireProfile()
+
+  try {
+    const newId = await db.transaction(async (tx) => {
+      const [quote] = await tx.select().from(quotes).where(eq(quotes.id, id)).limit(1)
+      if (!quote) throw new Error("Projeto não encontrado.")
+
+      const [filamentItems, consumableItems, plateItems] = await Promise.all([
+        tx.select().from(quoteFilamentItems).where(eq(quoteFilamentItems.quoteId, id)),
+        tx.select().from(quoteConsumableItems).where(eq(quoteConsumableItems.quoteId, id)),
+        tx.select().from(quotePlateItems).where(eq(quotePlateItems.quoteId, id)),
+      ])
+
+      const [inserted] = await tx
+        .insert(quotes)
+        .values({
+          clientId: quote.clientId,
+          printerId: quote.printerId,
+          assignedUserId: quote.assignedUserId,
+          description: `${quote.description} (cópia)`,
+          printTimeH: quote.printTimeH,
+          prepTimeMin: quote.prepTimeMin,
+          slicingTimeMin: quote.slicingTimeMin,
+          materialChangeMin: quote.materialChangeMin,
+          transferStartMin: quote.transferStartMin,
+          removalMin: quote.removalMin,
+          supportRemovalMin: quote.supportRemovalMin,
+          additionalWorkMin: quote.additionalWorkMin,
+          consumablesMiscCost: quote.consumablesMiscCost,
+          markupPercent: quote.markupPercent,
+          realPrice: quote.realPrice,
+          quantity: quote.quantity,
+          thumbnailUrl: quote.thumbnailUrl,
+          modelName: quote.modelName,
+          source3mfFilename: quote.source3mfFilename,
+          createdBy: profile.id,
+        })
+        .returning({ id: quotes.id })
+      const newId = inserted.id
+
+      if (filamentItems.length > 0) {
+        await tx.insert(quoteFilamentItems).values(
+          filamentItems.map((i) => ({
+            quoteId: newId,
+            filamentId: i.filamentId,
+            weightG: i.weightG,
+          }))
+        )
+      }
+      if (consumableItems.length > 0) {
+        await tx.insert(quoteConsumableItems).values(
+          consumableItems.map((i) => ({
+            quoteId: newId,
+            consumableId: i.consumableId,
+            quantity: i.quantity,
+          }))
+        )
+      }
+      if (plateItems.length > 0) {
+        await tx.insert(quotePlateItems).values(
+          plateItems.map((i) => ({
+            quoteId: newId,
+            label: i.label,
+            printTimeH: i.printTimeH,
+            weightG: i.weightG,
+          }))
+        )
+      }
+
+      return newId
+    })
+
+    revalidatePath("/projects")
+    return { id: newId }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Erro ao duplicar o projeto." }
+  }
+}
+
+/**
+ * Marca/desmarca um projeto como modelo. Modelo é só uma base reutilizável
+ * para clonar — fica fora da listagem padrão e das métricas do dashboard.
+ */
+export async function setQuoteTemplate(
+  quoteId: string,
+  isTemplate: boolean
+): Promise<QuoteActionResult> {
+  await requireProfile()
+  await db
+    .update(quotes)
+    .set({ isTemplate, updatedAt: new Date() })
+    .where(eq(quotes.id, quoteId))
+
+  revalidatePath("/projects")
+  revalidatePath(`/projects/${quoteId}`)
+  revalidatePath("/dashboard")
+  return { id: quoteId }
+}
+
+export type ChangeStatusResult = { error?: string }
+
+/**
+ * Única forma de mudar o status de um projeto. Valida a transição contra o
+ * banco. Projeto num pedido que já saiu de Solicitado/Orçado fica travado:
+ * arquivar ou voltar para rascunho mudaria o total de um pedido em produção.
  */
 export async function changeQuoteStatus(
   quoteId: string,
-  to: QuoteStatus,
-  reason?: string
+  to: QuoteStatus
 ): Promise<ChangeStatusResult> {
-  const profile = await requireProfile()
-
-  const rejectionReason = reason?.trim() ?? ""
-  if (to === "rejected" && rejectionReason.length < REJECTION_REASON_MIN) {
-    return { error: "Informe o motivo da rejeição." }
-  }
+  await requireProfile()
 
   try {
-    const warnings = await db.transaction(async (tx) => {
-      // FOR UPDATE: duas mudanças simultâneas não podem baixar o estoque duas vezes.
+    await db.transaction(async (tx) => {
       const [quote] = await tx
         .select()
         .from(quotes)
         .where(eq(quotes.id, quoteId))
         .limit(1)
         .for("update")
-      if (!quote) throw new Error("Orçamento não encontrado.")
+      if (!quote) throw new Error("Projeto não encontrado.")
       if (!canTransition(quote.status, to)) {
         throw new Error(
           `Não é possível mudar de "${quoteStatusLabels[quote.status]}" para "${quoteStatusLabels[to]}".`
         )
       }
 
-      const warnings =
-        to === "in_production" ? await deductStock(tx, quote, profile.id) : []
+      if (quote.orderId) {
+        const [order] = await tx
+          .select({ number: orders.number, status: orders.status })
+          .from(orders)
+          .where(eq(orders.id, quote.orderId))
+          .limit(1)
+        if (order && !QUOTE_EDITABLE_STATUSES.includes(order.status)) {
+          throw new Error(
+            `O projeto está no pedido ${formatOrderNumber(order.number)}, que já está em produção. Volte o pedido para Orçado para mudar o status.`
+          )
+        }
+      }
 
       await tx
         .update(quotes)
-        .set({
-          status: to,
-          rejectionReason: to === "rejected" ? rejectionReason : null,
-          updatedAt: new Date(),
-        })
+        .set({ status: to, updatedAt: new Date() })
         .where(eq(quotes.id, quoteId))
-
-      return warnings
     })
 
-    revalidatePath("/quotes")
-    revalidatePath(`/quotes/${quoteId}`)
-    revalidatePath("/dashboard")
-    if (to === "in_production") {
-      revalidatePath("/filaments")
-      revalidatePath("/consumables")
-    }
-    return { warnings }
+    revalidatePath("/projects")
+    revalidatePath(`/projects/${quoteId}`)
+    revalidatePath("/orders", "layout")
+    return {}
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Erro ao mudar o status." }
   }

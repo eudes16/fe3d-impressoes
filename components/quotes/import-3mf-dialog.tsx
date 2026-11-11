@@ -46,7 +46,7 @@ export type PendingImport = {
 // O perfil de filamento no fatiador é por marca+tipo, não por cor — o
 // cadastro na aplicação é por bobina (uma cor específica). O matching
 // automático (UUID exato > cor+tipo > tipo) só serve de sugestão; o usuário
-// sempre confirma ou troca o vínculo antes de aplicar ao orçamento.
+// sempre confirma ou troca o vínculo antes de aplicar ao projeto.
 export function Import3mfDialog({
   pending,
   filamentOptions,

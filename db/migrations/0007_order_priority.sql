@@ -1,0 +1,2 @@
+CREATE TYPE "sales"."order_priority" AS ENUM('low', 'medium', 'high', 'urgent');--> statement-breakpoint
+ALTER TABLE "sales"."orders" ADD COLUMN "priority" "sales"."order_priority" DEFAULT 'medium' NOT NULL;

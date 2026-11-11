@@ -34,7 +34,7 @@ export default async function SettingsPage() {
             <Card.Title>Custos da empresa</Card.Title>
             <Card.Description>
               Usados para calcular eletricidade, mão de obra e margem de segurança
-              de todos os orçamentos.
+              de todos os projetos.
             </Card.Description>
           </Card.Header>
           <Card.Body>

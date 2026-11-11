@@ -2,52 +2,32 @@ import { quoteStatusLabels, quoteStatusValues } from "@/lib/validation/quote"
 
 export type QuoteStatus = (typeof quoteStatusValues)[number]
 
-// Fluxo principal, na ordem. "Rejeitado" fica fora: é uma saída lateral.
-const FLOW: QuoteStatus[] = ["draft", "sent", "approved", "in_production", "completed"]
-
 /**
- * Transições permitidas a partir de cada status. Regras:
- * - avança um passo no fluxo; volta um passo só antes da produção;
- * - "Em produção" só vai para "Concluído" (o estoque já foi baixado);
- * - "Concluído" e "Rejeitado" são finais;
- * - dá pra rejeitar enquanto não entrou em produção.
+ * Status do projeto (ficha técnica + custo). A produção e a venda andam no
+ * pedido; aqui só importa se a ficha está pronta para produzir ou arquivada.
  */
 export const STATUS_TRANSITIONS: Record<QuoteStatus, QuoteStatus[]> = {
-  draft: ["sent", "rejected"],
-  sent: ["approved", "draft", "rejected"],
-  approved: ["in_production", "sent", "rejected"],
-  in_production: ["completed"],
-  completed: [],
-  rejected: [],
+  draft: ["ready", "archived"],
+  ready: ["draft", "archived"],
+  archived: ["draft"],
 }
 
 export function canTransition(from: QuoteStatus, to: QuoteStatus) {
   return STATUS_TRANSITIONS[from].includes(to)
 }
 
-export function isFinalStatus(status: QuoteStatus) {
-  return STATUS_TRANSITIONS[status].length === 0
-}
-
-/** Próximo passo do fluxo, se a transição for permitida. */
-export function nextStatus(status: QuoteStatus): QuoteStatus | null {
-  const next = FLOW[FLOW.indexOf(status) + 1]
-  return next && canTransition(status, next) ? next : null
-}
-
-/** Passo anterior do fluxo, se a transição for permitida. */
-export function previousStatus(status: QuoteStatus): QuoteStatus | null {
-  const i = FLOW.indexOf(status)
-  const prev = i > 0 ? FLOW[i - 1] : undefined
-  return prev && canTransition(status, prev) ? prev : null
-}
-
-/** Texto do botão/menu para cada transição. */
 export function transitionLabel(from: QuoteStatus, to: QuoteStatus) {
-  if (to === "rejected") return "Rejeitar"
-  if (to === "in_production") return "Iniciar produção"
-  if (to === previousStatus(from)) return `Voltar para ${quoteStatusLabels[to]}`
+  if (to === "archived") return "Arquivar"
+  if (from === "archived") return "Desarquivar"
+  if (to === "draft") return "Voltar para Rascunho"
   return `Marcar como ${quoteStatusLabels[to]}`
 }
 
-export const REJECTION_REASON_MIN = 3
+export function transitionDescription(from: QuoteStatus, to: QuoteStatus) {
+  if (to === "archived") {
+    return "O projeto sai da listagem padrão e não entra no total dos pedidos. Dá para desarquivar depois."
+  }
+  if (from === "archived") return "O projeto volta como Rascunho."
+  if (to === "ready") return "A ficha está completa: o pedido só entra em produção quando todos os projetos estão prontos."
+  return `O projeto passará de "${quoteStatusLabels[from]}" para "${quoteStatusLabels[to]}".`
+}

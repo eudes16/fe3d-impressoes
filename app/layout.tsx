@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "F&E 3D",
-  description: "Gestão de orçamentos, estoque e produção de impressão 3D",
+  description: "Gestão de pedidos, projetos, estoque e produção de impressão 3D",
 };
 
 export default function RootLayout({

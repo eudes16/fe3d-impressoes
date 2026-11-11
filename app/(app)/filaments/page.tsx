@@ -3,9 +3,10 @@ import { AlertTriangle } from "lucide-react"
 import { Badge, HStack, Stack, Table } from "@chakra-ui/react"
 import { db } from "@/db"
 import { filaments } from "@/db/schema"
-import { deleteFilament } from "@/actions/filaments"
+import { cloneFilament, deleteFilament } from "@/actions/filaments"
 import { FilamentFormDialog } from "@/components/filaments/filament-form-dialog"
 import { ConfirmDeleteButton } from "@/components/chakra/confirm-delete-button"
+import { CloneButton } from "@/components/chakra/clone-button"
 import { DataCard } from "@/components/chakra/data-card"
 import { ColorDots } from "@/components/chakra/color-dots"
 import { formatBRL } from "@/lib/format"
@@ -168,6 +169,10 @@ export default async function FilamentsPage({
                     <Table.Cell>
                       <HStack gap="1">
                         <FilamentFormDialog filament={filament} />
+                        <CloneButton
+                          itemLabel={filament.name}
+                          onClone={cloneFilament.bind(null, filament.id)}
+                        />
                         <ConfirmDeleteButton
                           itemLabel={filament.name}
                           onDelete={deleteFilament.bind(null, filament.id)}

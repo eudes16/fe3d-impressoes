@@ -1,7 +1,7 @@
 import NextLink from "next/link"
-import { and, asc, count, desc, eq, ilike, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, ilike, ne, sql, type SQL } from "drizzle-orm"
 import { Plus } from "lucide-react"
-import { Badge, Button, Link, Stack, Table } from "@chakra-ui/react"
+import { Badge, Button, HStack, Link, Stack, Table } from "@chakra-ui/react"
 import { db } from "@/db"
 import { quotes, clients } from "@/db/schema"
 import {
@@ -39,17 +39,24 @@ export default async function QuotesPage({
     sorts: SORTS,
     defaultSort: DEFAULTS.sort,
     defaultDir: DEFAULTS.dir,
-    filters: ["status", "client"],
+    filters: ["status", "client", "type"],
   })
-  const list: ListContext = { pathname: "/quotes", state, defaults: DEFAULTS }
+  const list: ListContext = { pathname: "/projects", state, defaults: DEFAULTS }
 
   const conditions: SQL[] = []
   if (state.q) conditions.push(ilike(quotes.description, likePattern(state.q)))
   const status = state.filters.status
   if (status && (quoteStatusValues as readonly string[]).includes(status)) {
     conditions.push(eq(quotes.status, status as (typeof quoteStatusValues)[number]))
+  } else {
+    // Arquivados só aparecem quando filtrados explicitamente.
+    conditions.push(ne(quotes.status, "archived"))
   }
   if (isUuid(state.filters.client)) conditions.push(eq(quotes.clientId, state.filters.client))
+  // Modelo é só uma base pra clonar — fica fora da listagem por padrão.
+  const type = state.filters.type
+  if (type === "template") conditions.push(eq(quotes.isTemplate, true))
+  else if (type !== "all") conditions.push(eq(quotes.isTemplate, false))
   const where = conditions.length ? and(...conditions) : undefined
 
   const column = SORT_COLUMNS[state.sort]
@@ -61,7 +68,7 @@ export default async function QuotesPage({
         id: quotes.id,
         description: quotes.description,
         status: quotes.status,
-        rejectionReason: quotes.rejectionReason,
+        isTemplate: quotes.isTemplate,
         realPrice: quotes.realPrice,
         quantity: quotes.quantity,
         createdAt: quotes.createdAt,
@@ -82,13 +89,13 @@ export default async function QuotesPage({
 
   return (
     <DataCard
-      title="Todos os orçamentos"
+      title="Todos os projetos"
       description="Importe o .3mf ou .gcode do fatiador para preencher automaticamente."
       actions={
         <Button size="sm" asChild>
-          <NextLink href="/quotes/new">
+          <NextLink href="/projects/new">
             <Plus />
-            Novo orçamento
+            Novo projeto
           </NextLink>
         </Button>
       }
@@ -106,6 +113,14 @@ export default async function QuotesPage({
               key: "client",
               label: "Todos os clientes",
               options: clientOptions.map((c) => ({ value: c.id, label: c.name })),
+            },
+            {
+              key: "type",
+              label: "Projetos",
+              options: [
+                { value: "template", label: "Modelos" },
+                { value: "all", label: "Todos" },
+              ],
             },
           ]}
         />
@@ -125,7 +140,7 @@ export default async function QuotesPage({
             {rows.length === 0 ? (
               <Table.Row bg="transparent">
                 <Table.Cell colSpan={6} textAlign="center" color="fg.muted">
-                  {where ? "Nenhum orçamento encontrado com esses filtros." : "Nenhum orçamento cadastrado."}
+                  {where ? "Nenhum projeto encontrado com esses filtros." : "Nenhum projeto cadastrado."}
                 </Table.Cell>
               </Table.Row>
             ) : (
@@ -133,25 +148,31 @@ export default async function QuotesPage({
                 <Table.Row key={q.id} bg="transparent">
                   <Table.Cell fontWeight="semibold">
                     <Link asChild display="block" color="fg" textDecoration="none">
-                      <NextLink href={`/quotes/${q.id}`}>{q.description}</NextLink>
+                      <NextLink href={`/projects/${q.id}`}>{q.description}</NextLink>
                     </Link>
                   </Table.Cell>
                   <Table.Cell color="fg.muted">{q.clientName ?? "—"}</Table.Cell>
                   <Table.Cell>
-                    <Badge
-                      colorPalette={quoteStatusPalette[q.status]}
-                      variant="subtle"
-                      title={q.rejectionReason ? `Motivo: ${q.rejectionReason}` : undefined}
-                    >
-                      {quoteStatusLabels[q.status]}
-                    </Badge>
+                    <HStack gap="1.5">
+                      <Badge
+                        colorPalette={quoteStatusPalette[q.status]}
+                        variant="subtle"
+                      >
+                        {quoteStatusLabels[q.status]}
+                      </Badge>
+                      {q.isTemplate ? (
+                        <Badge colorPalette="purple" variant="subtle">
+                          Modelo
+                        </Badge>
+                      ) : null}
+                    </HStack>
                   </Table.Cell>
                   <Table.Cell fontWeight="semibold">{formatBRL(q.realPrice * q.quantity)}</Table.Cell>
                   <Table.Cell color="fg.muted">
                     {q.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                   </Table.Cell>
                   <Table.Cell>
-                    <QuoteStatusMenu quoteId={q.id} status={q.status} />
+                    <QuoteStatusMenu quoteId={q.id} status={q.status} isTemplate={q.isTemplate} />
                   </Table.Cell>
                 </Table.Row>
               ))
