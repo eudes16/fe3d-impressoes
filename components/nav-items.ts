@@ -9,6 +9,9 @@ import {
   QrCode,
   Shapes,
   Scissors,
+  Cookie,
+  Stamp,
+  KeyRound,
   Wallet,
   Wrench,
   Megaphone,
@@ -49,6 +52,27 @@ export const UTILITIES = [
     description:
       "Separe um modelo pintado em peças por cor, pinte STL/OBJ, ajuste bordas, corte para caber na impressora, ponha conectores e repare a malha.",
     icon: Scissors,
+  },
+  {
+    href: "/utilitarios/cortador-biscoito",
+    label: "Cortador de biscoito",
+    description:
+      "Gera cortador e marcador (carimbo) a partir de um SVG, com prévia 3D e download em .stl.",
+    icon: Cookie,
+  },
+  {
+    href: "/utilitarios/carimbo-docinho",
+    label: "Carimbo de docinho",
+    description:
+      "Carimbo com cabo para marcar docinhos e fondant a partir de um SVG, com prévia 3D e download em .stl.",
+    icon: Stamp,
+  },
+  {
+    href: "/utilitarios/chaveiro-nome",
+    label: "Chaveiro de nome",
+    description:
+      "Nome com fontes do sistema, ícones (SVG ou emoji), argola e cores, com prévia 3D e download em .3mf.",
+    icon: KeyRound,
   },
 ]
 
