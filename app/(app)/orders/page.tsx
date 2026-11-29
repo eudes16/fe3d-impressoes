@@ -16,7 +16,7 @@ import {
   type OrderStatus,
 } from "@/lib/validation/order"
 import { DataCard } from "@/components/chakra/data-card"
-import { orderQuoteCountSql, orderTotalSql } from "@/lib/order-sql"
+import { orderItemCountSql, orderTotalSql } from "@/lib/order-sql"
 import { formatBRL } from "@/lib/format"
 import { isUuid, likePattern, parseList, type SearchParams } from "@/lib/list-params"
 import { ListToolbar } from "@/components/list/list-toolbar"
@@ -32,7 +32,7 @@ const SORTS = ["number", "title", "client", "status", "priority", "total", "dueD
 const DEFAULTS = { sort: "createdAt", dir: "desc" } as const
 
 const total = orderTotalSql
-const quoteCount = orderQuoteCountSql
+const quoteCount = orderItemCountSql
 
 const SORT_COLUMNS = {
   number: orders.number,
@@ -171,7 +171,7 @@ export default async function OrdersPage({
               <SortHeader list={list} sortKey="client">Cliente</SortHeader>
               <SortHeader list={list} sortKey="status">Status</SortHeader>
               <SortHeader list={list} sortKey="priority" firstDir="desc">Prioridade</SortHeader>
-              <Table.ColumnHeader textAlign="end">Projetos</Table.ColumnHeader>
+              <Table.ColumnHeader textAlign="end">Itens</Table.ColumnHeader>
               <SortHeader list={list} sortKey="total" firstDir="desc">Total</SortHeader>
               <SortHeader list={list} sortKey="dueDate">Prazo</SortHeader>
               <SortHeader list={list} sortKey="createdAt" firstDir="desc">Data</SortHeader>

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm"
+import { asc, desc, eq, ne } from "drizzle-orm"
 import { notFound } from "next/navigation"
 import {
   Alert,
@@ -15,25 +15,20 @@ import {
 } from "@chakra-ui/react"
 import { FileText } from "lucide-react"
 import { db } from "@/db"
-import { clients, orders, quotes } from "@/db/schema"
+import { clients, orderItems, orders, quotes } from "@/db/schema"
 import { PageHeader } from "@/components/chakra/page-header"
 import { OrderForm } from "@/components/orders/order-form"
 import { OrderPipeline } from "@/components/orders/order-pipeline"
 import { OrderStatusButtons } from "@/components/orders/order-status-control"
 import { OrderDeleteButton } from "@/components/orders/order-delete-button"
 import {
-  OrderQuotesCard,
-  type AvailableQuote,
-  type OrderQuoteRow,
-} from "@/components/orders/order-quotes-card"
+  OrderItemsCard,
+  type AvailableProject,
+  type OrderItemRow,
+} from "@/components/orders/order-items-card"
 import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
-import { quoteUnits } from "@/lib/validation/quote"
-import {
-  computeQuotesFinancials,
-  orderFinancials,
-  quoteCountsInOrder,
-  EMPTY_FINANCIALS,
-} from "@/lib/quote-financials"
+import { itemFinancials, orderFinancials } from "@/lib/quote-financials"
+import { projectImageUrl } from "@/lib/project-images"
 import { formatBRL } from "@/lib/format"
 import {
   formatOrderNumber,
@@ -72,65 +67,82 @@ function Row({
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
 
-  const [[order], linkedQuotes, clientRows] = await Promise.all([
+  const [[order], itemRows, clientRows] = await Promise.all([
     db.select().from(orders).where(eq(orders.id, id)).limit(1),
-    db.select().from(quotes).where(eq(quotes.orderId, id)).orderBy(asc(quotes.createdAt)),
+    db
+      .select({
+        item: orderItems,
+        project: {
+          status: quotes.status,
+          itemsPerRun: quotes.itemsPerRun,
+          realPrice: quotes.realPrice,
+          thumbnailUrl: quotes.thumbnailUrl,
+          coverImagePath: quotes.coverImagePath,
+        },
+      })
+      .from(orderItems)
+      .leftJoin(quotes, eq(orderItems.quoteId, quotes.id))
+      .where(eq(orderItems.orderId, id))
+      .orderBy(asc(orderItems.createdAt)),
     db.select({ id: clients.id, name: clients.name }).from(clients).orderBy(asc(clients.name)),
   ])
   if (!order) notFound()
 
   const editable = QUOTE_EDITABLE_STATUSES.includes(order.status)
 
-  const [byQuote, availableRows] = await Promise.all([
-    computeQuotesFinancials(linkedQuotes),
-    editable
-      ? db
-          .select({
-            id: quotes.id,
-            description: quotes.description,
-            status: quotes.status,
-            clientId: quotes.clientId,
-            clientName: clients.name,
-            realPrice: quotes.realPrice,
-            quantity: quotes.quantity,
-            itemsPerRun: quotes.itemsPerRun,
-          })
-          .from(quotes)
-          .leftJoin(clients, eq(quotes.clientId, clients.id))
-          .where(
-            and(isNull(quotes.orderId), eq(quotes.isTemplate, false), ne(quotes.status, "archived"))
-          )
-          .orderBy(desc(quotes.createdAt))
-          .limit(200)
-      : Promise.resolve([]),
-  ])
+  const availableRows = editable
+    ? await db
+        .select({
+          id: quotes.id,
+          description: quotes.description,
+          status: quotes.status,
+          isTemplate: quotes.isTemplate,
+          clientId: quotes.clientId,
+          clientName: clients.name,
+          realPrice: quotes.realPrice,
+          quantity: quotes.quantity,
+          itemsPerRun: quotes.itemsPerRun,
+        })
+        .from(quotes)
+        .leftJoin(clients, eq(quotes.clientId, clients.id))
+        .where(ne(quotes.status, "archived"))
+        .orderBy(desc(quotes.updatedAt))
+        .limit(300)
+    : []
 
-  const totals = orderFinancials(linkedQuotes, byQuote, order.discount)
+  const totals = orderFinancials(
+    itemRows.map((r) => r.item),
+    order.discount
+  )
   const margin = totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0
 
-  const quoteRows: OrderQuoteRow[] = linkedQuotes.map((q) => {
-    const f = byQuote.get(q.id) ?? EMPTY_FINANCIALS
+  const rows: OrderItemRow[] = itemRows.map(({ item, project }) => {
+    const f = itemFinancials(item)
     return {
-      id: q.id,
-      description: q.description,
-      status: q.status,
-      units: quoteUnits(q),
-      itemsPerRun: q.itemsPerRun,
-      runs: q.quantity,
+      id: item.id,
+      quoteId: item.quoteId,
+      description: item.description,
+      notes: item.notes,
+      units: item.units,
+      unitPrice: item.unitPrice,
+      unitCost: item.unitCost,
       revenue: f.revenue,
       cost: f.totalCost,
       profit: f.profit,
-      counts: quoteCountsInOrder(q.status),
+      imageUrl: project ? projectImageUrl(project) : null,
+      itemsPerRun: project?.itemsPerRun ?? null,
+      projectStatus: project?.status ?? null,
+      projectPrice: project?.realPrice ?? null,
     }
   })
 
-  const available: AvailableQuote[] = availableRows
+  const available: AvailableProject[] = availableRows
     .map((q) => ({
       id: q.id,
       description: q.description,
       status: q.status,
+      isTemplate: q.isTemplate,
       clientName: q.clientName,
-      total: q.realPrice * q.quantity * q.itemsPerRun,
       unitPrice: q.realPrice,
       itemsPerRun: q.itemsPerRun,
       defaultUnits: q.quantity * q.itemsPerRun,
@@ -196,12 +208,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               notes: order.notes ?? "",
             }}
           />
-          <OrderQuotesCard
-            orderId={order.id}
-            editable={editable}
-            rows={quoteRows}
-            available={available}
-          />
+          <OrderItemsCard orderId={order.id} editable={editable} rows={rows} available={available} />
         </Stack>
 
         <Card.Root position={{ lg: "sticky" }} top={{ lg: "4" }}>
@@ -209,7 +216,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <Card.Title>Resumo financeiro</Card.Title>
           </Card.Header>
           <Card.Body gap="2">
-            <Row label="Soma dos projetos" value={formatBRL(totals.subtotal)} />
+            <Row label="Soma dos itens" value={formatBRL(totals.subtotal)} />
             <Row
               label="Desconto"
               value={totals.discount > 0 ? `− ${formatBRL(totals.discount)}` : formatBRL(0)}

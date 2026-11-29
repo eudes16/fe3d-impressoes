@@ -5,7 +5,7 @@ import { loadOrderPdfData } from "@/lib/pdf/order-pdf-data"
 import { OrderClientPdf } from "@/lib/pdf/OrderClientPdf"
 import { requireProfile } from "@/lib/current-user"
 
-// Orçamento para o cliente: todos os projetos do pedido.
+// Orçamento para o cliente: todos os itens do pedido.
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   await requireProfile()
 

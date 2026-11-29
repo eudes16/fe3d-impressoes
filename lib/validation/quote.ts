@@ -61,11 +61,6 @@ export const quoteFormSchema = z.object({
 
 export type QuoteFormValues = z.infer<typeof quoteFormSchema>
 
-/** Unidades vendidas do projeto: as do pedido ou itens por execução × quantidade. */
-export function quoteUnits(q: { quantity: number; itemsPerRun: number; orderUnits?: number | null }) {
-  return q.orderUnits != null && q.orderUnits > 0 ? q.orderUnits : q.quantity * q.itemsPerRun
-}
-
 /** Execuções necessárias para produzir `units` unidades. */
 export function runsForUnits(units: number, itemsPerRun: number) {
   return Math.max(1, Math.ceil(units / Math.max(1, itemsPerRun)))

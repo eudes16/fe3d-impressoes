@@ -13,7 +13,7 @@ export default async function NewQuotePage({
 }: {
   searchParams: Promise<SearchParams>
 }) {
-  // ?order=<id>: projeto aberto a partir de um pedido — já nasce vinculado.
+  // ?order=<id>: projeto aberto a partir de um pedido — ao salvar, entra nele como item.
   const orderParam = (await searchParams).order
   const orderId = typeof orderParam === "string" && isUuid(orderParam) ? orderParam : null
   const [order] = orderId
@@ -70,7 +70,7 @@ export default async function NewQuotePage({
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>
-              Este projeto será vinculado ao pedido {formatOrderNumber(linkOrder.number)} · {linkOrder.title}
+              Ao salvar, este projeto entra como item no pedido {formatOrderNumber(linkOrder.number)} · {linkOrder.title}
             </Alert.Title>
           </Alert.Content>
         </Alert.Root>

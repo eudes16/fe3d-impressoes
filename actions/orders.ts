@@ -1,11 +1,12 @@
 "use server"
 
-import { and, eq, inArray, isNull, ne } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { db } from "@/db"
-import { orders, quotes } from "@/db/schema"
+import { orderItems, orders, quotes } from "@/db/schema"
 import { requireProfile } from "@/lib/current-user"
-import { deductQuoteStock } from "@/lib/stock"
+import { computeProjectUnitValues } from "@/lib/quote-financials"
+import { deductOrderItemStock, type Tx } from "@/lib/stock"
 import {
   CANCELLATION_REASON_MIN,
   QUOTE_EDITABLE_STATUSES,
@@ -17,7 +18,6 @@ import {
   type OrderFormValues,
   type OrderStatus,
 } from "@/lib/validation/order"
-import { runsForUnits } from "@/lib/validation/quote"
 
 export type OrderActionResult = { error?: string; id?: string; warnings?: string[] }
 
@@ -70,14 +70,6 @@ export async function saveOrder(
       id = inserted.id
     }
 
-    // Projetos do pedido sem cliente herdam o cliente do pedido.
-    if (data.clientId) {
-      await db
-        .update(quotes)
-        .set({ clientId: data.clientId, updatedAt: new Date() })
-        .where(and(eq(quotes.orderId, id), isNull(quotes.clientId)))
-    }
-
     revalidateOrder(id)
     return { id }
   } catch (err) {
@@ -87,16 +79,12 @@ export async function saveOrder(
 
 export async function deleteOrder(id: string) {
   await requireProfile()
-  // Os projetos ficam (order_id vira null pelo ON DELETE SET NULL).
+  // Os itens vão junto (ON DELETE CASCADE); os projetos não são afetados.
   await db.delete(orders).where(eq(orders.id, id))
   revalidateOrder()
-  revalidatePath("/projects")
 }
 
-async function lockEditableOrder(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  orderId: string
-) {
+async function lockEditableOrder(tx: Tx, orderId: string) {
   const [order] = await tx
     .select()
     .from(orders)
@@ -106,144 +94,176 @@ async function lockEditableOrder(
   if (!order) throw new Error("Pedido não encontrado.")
   if (!QUOTE_EDITABLE_STATUSES.includes(order.status)) {
     throw new Error(
-      `Pedido em "${orderStatusLabels[order.status]}" — volte para Orçado para alterar os projetos.`
+      `Pedido em "${orderStatusLabels[order.status]}" — volte para Orçado para alterar os itens.`
     )
   }
   return order
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
-
-/**
- * Define as unidades do projeto no pedido e ajusta a quantidade (execuções)
- * para produzi-las. Unidades que fecham execuções inteiras voltam a nulo
- * (itens × quantidade já dá o mesmo número).
- */
-async function applyOrderUnits(tx: Tx, orderId: string, quoteId: string, units: number | null) {
-  const [quote] = await tx
-    .select({ itemsPerRun: quotes.itemsPerRun, quantity: quotes.quantity })
-    .from(quotes)
-    .where(and(eq(quotes.id, quoteId), eq(quotes.orderId, orderId)))
-    .limit(1)
-  if (!quote) throw new Error("Projeto não está neste pedido.")
-  if (units === null) {
-    await tx.update(quotes).set({ orderUnits: null, updatedAt: new Date() }).where(eq(quotes.id, quoteId))
-    return
-  }
+function checkUnits(units: number) {
   if (!Number.isInteger(units) || units < 1) throw new Error("Informe ao menos 1 unidade.")
-  const runs = runsForUnits(units, quote.itemsPerRun)
-  await tx
-    .update(quotes)
-    .set({
-      quantity: runs,
-      orderUnits: units === runs * quote.itemsPerRun ? null : units,
-      updatedAt: new Date(),
-    })
-    .where(eq(quotes.id, quoteId))
+}
+
+function checkPrice(price: number) {
+  if (!Number.isFinite(price) || price < 0) throw new Error("Preço inválido.")
+}
+
+export type NewOrderItem = {
+  quoteId: string
+  units: number
+  /** Preço por unidade; sem ele vale o preço atual do projeto. */
+  unitPrice?: number
+  notes?: string | null
 }
 
 /**
- * Vincula projetos livres (sem pedido, não-modelo, não arquivados) ao pedido.
- * `units`: unidades de cada projeto no pedido (projetos que geram vários itens).
+ * Adiciona projetos ao pedido como itens, congelando preço e custo atuais do
+ * projeto. O mesmo projeto pode entrar em quantos pedidos (e itens) quiser.
  */
-export async function linkQuotesToOrder(
+export async function addOrderItems(
   orderId: string,
-  quoteIds: string[],
-  units: Record<string, number> = {}
+  entries: NewOrderItem[]
 ): Promise<OrderActionResult> {
   await requireProfile()
-  if (quoteIds.length === 0) return { error: "Selecione ao menos um projeto." }
+  if (entries.length === 0) return { error: "Selecione ao menos um projeto." }
 
   try {
-    const linked = await db.transaction(async (tx) => {
-      const order = await lockEditableOrder(tx, orderId)
-      const rows = await tx
-        .update(quotes)
-        .set({ orderId, updatedAt: new Date() })
-        .where(
-          and(
-            inArray(quotes.id, quoteIds),
-            isNull(quotes.orderId),
-            eq(quotes.isTemplate, false),
-            ne(quotes.status, "archived")
-          )
-        )
-        .returning({ id: quotes.id })
+    entries.forEach((e) => {
+      checkUnits(e.units)
+      if (e.unitPrice !== undefined) checkPrice(e.unitPrice)
+    })
+    const ids = [...new Set(entries.map((e) => e.quoteId))]
+    const projectRows = await db.select().from(quotes).where(inArray(quotes.id, ids))
+    const archived = projectRows.filter((q) => q.status === "archived")
+    if (archived.length > 0) {
+      throw new Error(`Projeto arquivado não entra em pedido: ${archived.map((q) => q.description).join(", ")}.`)
+    }
+    if (projectRows.length < ids.length) throw new Error("Projeto não encontrado.")
+    const byId = new Map(projectRows.map((q) => [q.id, q]))
+    const values = await computeProjectUnitValues(projectRows)
 
-      if (order.clientId) {
-        await tx
-          .update(quotes)
-          .set({ clientId: order.clientId })
-          .where(and(inArray(quotes.id, quoteIds), eq(quotes.orderId, orderId), isNull(quotes.clientId)))
-      }
-      for (const { id } of rows) {
-        if (units[id] !== undefined) await applyOrderUnits(tx, orderId, id, units[id])
-      }
-      return rows.length
+    await db.transaction(async (tx) => {
+      await lockEditableOrder(tx, orderId)
+      await tx.insert(orderItems).values(
+        entries.map((e) => {
+          const v = values.get(e.quoteId)!
+          return {
+            orderId,
+            quoteId: e.quoteId,
+            description: byId.get(e.quoteId)!.description,
+            units: e.units,
+            unitPrice: e.unitPrice ?? v.unitPrice,
+            unitCost: v.unitCost,
+            unitCosts: v.unitCosts,
+            notes: e.notes?.trim() || null,
+          }
+        })
+      )
     })
 
     revalidateOrder(orderId)
-    revalidatePath("/projects")
-    if (linked < quoteIds.length) {
-      return {
-        id: orderId,
-        warnings: [`${quoteIds.length - linked} projeto(s) já estavam em outro pedido e foram ignorados.`],
-      }
-    }
+    ids.forEach((id) => revalidatePath(`/projects/${id}`))
     return { id: orderId }
   } catch (err) {
-    return { error: errorMessage(err, "Erro ao vincular projetos.") }
+    return { error: errorMessage(err, "Erro ao adicionar os itens.") }
   }
 }
 
-export async function unlinkQuoteFromOrder(
+export type OrderItemPatch = {
+  units: number
+  unitPrice: number
+  description: string
+  notes: string | null
+}
+
+export async function updateOrderItem(
   orderId: string,
-  quoteId: string
+  itemId: string,
+  patch: OrderItemPatch
 ): Promise<OrderActionResult> {
+  await requireProfile()
+  try {
+    checkUnits(patch.units)
+    checkPrice(patch.unitPrice)
+    const description = patch.description.trim()
+    if (!description) throw new Error("Informe a descrição.")
+    await db.transaction(async (tx) => {
+      await lockEditableOrder(tx, orderId)
+      const rows = await tx
+        .update(orderItems)
+        .set({
+          units: patch.units,
+          unitPrice: patch.unitPrice,
+          description,
+          notes: patch.notes?.trim() || null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)))
+        .returning({ id: orderItems.id })
+      if (rows.length === 0) throw new Error("Item não encontrado.")
+    })
+    revalidateOrder(orderId)
+    return { id: orderId }
+  } catch (err) {
+    return { error: errorMessage(err, "Erro ao salvar o item.") }
+  }
+}
+
+/** Atualiza o item com o preço e o custo atuais do projeto. */
+export async function refreshOrderItem(orderId: string, itemId: string): Promise<OrderActionResult> {
+  await requireProfile()
+  try {
+    const [item] = await db
+      .select()
+      .from(orderItems)
+      .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)))
+      .limit(1)
+    if (!item) throw new Error("Item não encontrado.")
+    if (!item.quoteId) throw new Error("O projeto deste item foi excluído.")
+    const [project] = await db.select().from(quotes).where(eq(quotes.id, item.quoteId)).limit(1)
+    if (!project) throw new Error("O projeto deste item foi excluído.")
+    const v = (await computeProjectUnitValues([project])).get(project.id)!
+
+    await db.transaction(async (tx) => {
+      await lockEditableOrder(tx, orderId)
+      await tx
+        .update(orderItems)
+        .set({
+          unitPrice: v.unitPrice,
+          unitCost: v.unitCost,
+          unitCosts: v.unitCosts,
+          updatedAt: new Date(),
+        })
+        .where(eq(orderItems.id, itemId))
+    })
+    revalidateOrder(orderId)
+    return { id: orderId }
+  } catch (err) {
+    return { error: errorMessage(err, "Erro ao atualizar o item.") }
+  }
+}
+
+export async function removeOrderItem(orderId: string, itemId: string): Promise<OrderActionResult> {
   await requireProfile()
   try {
     await db.transaction(async (tx) => {
       await lockEditableOrder(tx, orderId)
       await tx
-        .update(quotes)
-        .set({ orderId: null, orderUnits: null, updatedAt: new Date() })
-        .where(and(eq(quotes.id, quoteId), eq(quotes.orderId, orderId)))
+        .delete(orderItems)
+        .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)))
     })
     revalidateOrder(orderId)
-    revalidatePath("/projects")
-    revalidatePath(`/projects/${quoteId}`)
     return { id: orderId }
   } catch (err) {
-    return { error: errorMessage(err, "Erro ao desvincular o projeto.") }
-  }
-}
-
-/** Altera as unidades de um projeto já vinculado (null = itens × quantidade). */
-export async function setQuoteOrderUnits(
-  orderId: string,
-  quoteId: string,
-  units: number | null
-): Promise<OrderActionResult> {
-  await requireProfile()
-  try {
-    await db.transaction(async (tx) => {
-      await lockEditableOrder(tx, orderId)
-      await applyOrderUnits(tx, orderId, quoteId, units)
-    })
-    revalidateOrder(orderId)
-    revalidatePath("/projects")
-    revalidatePath(`/projects/${quoteId}`)
-    return { id: orderId }
-  } catch (err) {
-    return { error: errorMessage(err, "Erro ao alterar as unidades.") }
+    return { error: errorMessage(err, "Erro ao remover o item.") }
   }
 }
 
 /**
  * Única forma de mudar o status do pedido. Valida a transição contra o banco
- * e, ao entrar em produção, exige todos os projetos (não arquivados) como
- * "Pronto" e baixa o estoque de cada um — uma única vez por projeto
- * (stockDeductedAt). Voltar na esteira não devolve estoque.
+ * e, ao entrar em produção, exige os projetos dos itens como "Pronto" e baixa
+ * o estoque de cada item — uma única vez por item (stockDeductedAt). Voltar
+ * na esteira não devolve estoque.
  */
 export async function changeOrderStatus(
   orderId: string,
@@ -273,28 +293,35 @@ export async function changeOrderStatus(
         )
       }
 
-      const linked = await tx
-        .select()
-        .from(quotes)
-        .where(and(eq(quotes.orderId, orderId), ne(quotes.status, "archived")))
-        .for("update")
+      const items = await tx
+        .select({ item: orderItems, quote: quotes })
+        .from(orderItems)
+        .leftJoin(quotes, eq(orderItems.quoteId, quotes.id))
+        .where(eq(orderItems.orderId, orderId))
+        .for("update", { of: orderItems })
 
       const warnings: string[] = []
 
-      if ((to === "quoted" || to === "in_production") && linked.length === 0) {
-        throw new Error("Vincule ao menos um projeto (não arquivado) ao pedido antes de avançar.")
+      if ((to === "quoted" || to === "in_production") && items.length === 0) {
+        throw new Error("Adicione ao menos um item ao pedido antes de avançar.")
       }
 
       if (from === "quoted" && to === "in_production") {
-        const drafts = linked.filter((q) => q.status !== "ready")
+        const drafts = items.filter((r) => r.quote && r.quote.status !== "ready")
         if (drafts.length > 0) {
           throw new Error(
-            `Marque como Pronto antes de produzir: ${drafts.map((q) => q.description).join(", ")}.`
+            `Marque o projeto como Pronto antes de produzir: ${[
+              ...new Set(drafts.map((r) => r.quote!.description)),
+            ].join(", ")}.`
           )
         }
-        for (const quote of linked) {
-          if (quote.stockDeductedAt) continue
-          warnings.push(...(await deductQuoteStock(tx, quote, profile.id)))
+        for (const { item, quote } of items) {
+          if (item.stockDeductedAt) continue
+          if (!quote) {
+            warnings.push(`"${item.description}": projeto excluído, sem baixa de estoque.`)
+            continue
+          }
+          warnings.push(...(await deductOrderItemStock(tx, item, quote, profile.id)))
         }
       }
 
@@ -312,7 +339,6 @@ export async function changeOrderStatus(
     })
 
     revalidateOrder(orderId)
-    revalidatePath("/projects")
     if (to === "in_production") {
       revalidatePath("/filaments")
       revalidatePath("/consumables")
@@ -322,3 +348,4 @@ export async function changeOrderStatus(
     return { error: errorMessage(err, "Erro ao mudar o status.") }
   }
 }
+

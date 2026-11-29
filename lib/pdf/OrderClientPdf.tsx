@@ -11,7 +11,7 @@ function formatDate(iso: string) {
   return `${d}/${m}/${y}`
 }
 
-/** Orçamento enviado ao cliente: todos os projetos do pedido com preço de venda. */
+/** Orçamento enviado ao cliente: todos os itens do pedido com preço de venda. */
 export function OrderClientPdf({ data }: { data: OrderPdfData }) {
   const { order, client, items, subtotal, discount, total, currency } = data
   const contact = [client?.email, client?.phone].filter(Boolean).join(" · ")
@@ -69,7 +69,12 @@ export function OrderClientPdf({ data }: { data: OrderPdfData }) {
                 {item.thumbnailUrl ? (
                   <PdfImage src={item.thumbnailUrl} style={s.itemThumb} />
                 ) : null}
-                <Text style={{ flex: 1 }}>{item.description}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text>{item.description}</Text>
+                  {item.notes ? (
+                    <Text style={{ fontSize: 8, color: "#666", marginTop: 2 }}>{item.notes}</Text>
+                  ) : null}
+                </View>
               </View>
               <Text style={s.itemNum}>{item.quantity}</Text>
               <Text style={s.itemMoney}>{money(currency, item.unitPrice)}</Text>

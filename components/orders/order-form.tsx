@@ -103,7 +103,7 @@ export function OrderForm({
           <FormField
             label="Desconto (R$)"
             errorText={errors.discount?.message}
-            helperText="Abatido da soma dos projetos."
+            helperText="Abatido da soma dos itens."
           >
             <Input
               type="number"

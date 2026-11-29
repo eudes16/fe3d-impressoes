@@ -13,11 +13,12 @@ import {
 import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
 import { formatOrderNumber } from "@/lib/validation/order"
 import { requireProfile } from "@/lib/current-user"
+import { addOrderItems } from "@/actions/orders"
 import { copyProjectCover, removeProjectCover } from "@/lib/project-images-server"
 import { quoteFormSchema, quoteStatusLabels, type QuoteFormValues } from "@/lib/validation/quote"
 import { canTransition, type QuoteStatus } from "@/lib/quote-status"
 
-export type QuoteActionResult = { error?: string; id?: string }
+export type QuoteActionResult = { error?: string; id?: string; warnings?: string[] }
 
 // O status não sai daqui: projeto novo nasce "Rascunho" (default do banco)
 // e as mudanças passam só por changeQuoteStatus, que valida as transições.
@@ -59,7 +60,7 @@ export async function saveQuote(
   }
   const data = parsed.data
 
-  // Projeto novo criado a partir de um pedido já nasce vinculado a ele.
+  // Projeto novo criado a partir de um pedido já entra nele como item.
   let orderId: string | null = null
   if (!quoteId && data.orderId) {
     const [order] = await db
@@ -105,7 +106,7 @@ export async function saveQuote(
     } else {
       const [inserted] = await tx
         .insert(quotes)
-        .values({ ...quoteColumns(data), orderId, createdBy: profile.id })
+        .values({ ...quoteColumns(data), createdBy: profile.id })
         .returning({ id: quotes.id })
       currentId = inserted.id
     }
@@ -135,7 +136,15 @@ export async function saveQuote(
 
   revalidatePath("/projects")
   revalidatePath(`/projects/${id}`)
-  revalidatePath("/orders", "layout")
+
+  if (orderId) {
+    const added = await addOrderItems(orderId, [
+      { quoteId: id, units: data.quantity * data.itemsPerRun },
+    ])
+    if (added.error) {
+      return { id, warnings: [`Projeto salvo, mas não entrou no pedido: ${added.error}`] }
+    }
+  }
   return { id }
 }
 
@@ -261,8 +270,7 @@ export type ChangeStatusResult = { error?: string }
 
 /**
  * Única forma de mudar o status de um projeto. Valida a transição contra o
- * banco. Projeto num pedido que já saiu de Solicitado/Orçado fica travado:
- * arquivar ou voltar para rascunho mudaria o total de um pedido em produção.
+ * banco. Pedidos não são afetados: os itens guardam preço e custo próprios.
  */
 export async function changeQuoteStatus(
   quoteId: string,
@@ -285,19 +293,6 @@ export async function changeQuoteStatus(
         )
       }
 
-      if (quote.orderId) {
-        const [order] = await tx
-          .select({ number: orders.number, status: orders.status })
-          .from(orders)
-          .where(eq(orders.id, quote.orderId))
-          .limit(1)
-        if (order && !QUOTE_EDITABLE_STATUSES.includes(order.status)) {
-          throw new Error(
-            `O projeto está no pedido ${formatOrderNumber(order.number)}, que já está em produção. Volte o pedido para Orçado para mudar o status.`
-          )
-        }
-      }
-
       await tx
         .update(quotes)
         .set({ status: to, updatedAt: new Date() })
@@ -306,7 +301,6 @@ export async function changeQuoteStatus(
 
     revalidatePath("/projects")
     revalidatePath(`/projects/${quoteId}`)
-    revalidatePath("/orders", "layout")
     return {}
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Erro ao mudar o status." }

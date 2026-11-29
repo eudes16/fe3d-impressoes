@@ -5,24 +5,31 @@ import { db } from "@/db"
 import {
   consumables,
   filaments,
+  orderItems,
   quoteConsumableItems,
   quoteFilamentItems,
   quotes,
   stockMovements,
 } from "@/db/schema"
+import { runsForUnits } from "@/lib/validation/quote"
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-// Baixa o estoque de filamento/consumível usado no projeto (entrada do
-// pedido em produção) e marca stockDeductedAt. Não bloqueia em caso de saldo
-// insuficiente — apenas avisa, já que a baixa em si (e o registro no ledger) deve acontecer de qualquer
-// forma para refletir o que foi de fato consumido.
-export async function deductQuoteStock(
+/**
+ * Baixa o estoque de filamento/consumível de um item do pedido (entrada em
+ * produção) e marca stockDeductedAt. Usa as execuções necessárias para as
+ * unidades (5 unidades de uma bandeja de 11 = 1 execução). Não bloqueia com
+ * saldo insuficiente — só avisa, já que a baixa (e o registro no ledger)
+ * precisa refletir o que de fato foi consumido.
+ */
+export async function deductOrderItemStock(
   tx: Tx,
+  item: typeof orderItems.$inferSelect,
   quote: typeof quotes.$inferSelect,
   profileId: string
 ): Promise<string[]> {
   const quoteId = quote.id
+  const runs = runsForUnits(item.units, quote.itemsPerRun)
   const [filamentItems, consumableItems] = await Promise.all([
     tx.select().from(quoteFilamentItems).where(eq(quoteFilamentItems.quoteId, quoteId)),
     tx.select().from(quoteConsumableItems).where(eq(quoteConsumableItems.quoteId, quoteId)),
@@ -30,12 +37,12 @@ export async function deductQuoteStock(
 
   const warnings: string[] = []
 
-  for (const item of filamentItems) {
-    const totalG = item.weightG * quote.quantity
+  for (const fi of filamentItems) {
+    const totalG = fi.weightG * runs
     const [filament] = await tx
       .select()
       .from(filaments)
-      .where(eq(filaments.id, item.filamentId))
+      .where(eq(filaments.id, fi.filamentId))
       .limit(1)
     if (filament && filament.remainingWeightG - totalG < 0) {
       warnings.push(
@@ -47,23 +54,24 @@ export async function deductQuoteStock(
     await tx
       .update(filaments)
       .set({ remainingWeightG: sql`${filaments.remainingWeightG} - ${totalG}` })
-      .where(eq(filaments.id, item.filamentId))
+      .where(eq(filaments.id, fi.filamentId))
     await tx.insert(stockMovements).values({
       itemType: "filament",
-      filamentId: item.filamentId,
+      filamentId: fi.filamentId,
       quoteId,
+      orderItemId: item.id,
       deltaQty: -totalG,
       reason: "quote_production",
       createdBy: profileId,
     })
   }
 
-  for (const item of consumableItems) {
-    const totalQty = item.quantity * quote.quantity
+  for (const ci of consumableItems) {
+    const totalQty = ci.quantity * runs
     const [consumable] = await tx
       .select()
       .from(consumables)
-      .where(eq(consumables.id, item.consumableId))
+      .where(eq(consumables.id, ci.consumableId))
       .limit(1)
     if (consumable && consumable.quantity - totalQty < 0) {
       warnings.push(
@@ -75,11 +83,12 @@ export async function deductQuoteStock(
     await tx
       .update(consumables)
       .set({ quantity: sql`${consumables.quantity} - ${totalQty}` })
-      .where(eq(consumables.id, item.consumableId))
+      .where(eq(consumables.id, ci.consumableId))
     await tx.insert(stockMovements).values({
       itemType: "consumable",
-      consumableId: item.consumableId,
+      consumableId: ci.consumableId,
       quoteId,
+      orderItemId: item.id,
       deltaQty: -totalQty,
       reason: "quote_production",
       createdBy: profileId,
@@ -87,9 +96,9 @@ export async function deductQuoteStock(
   }
 
   await tx
-    .update(quotes)
+    .update(orderItems)
     .set({ stockDeductedAt: new Date() })
-    .where(eq(quotes.id, quoteId))
+    .where(eq(orderItems.id, item.id))
 
   return warnings
 }

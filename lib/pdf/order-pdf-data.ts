@@ -1,13 +1,13 @@
 import "server-only"
 
-import { and, asc, eq, ne } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { db } from "@/db"
-import { clients, orders, quotes, settings } from "@/db/schema"
-import { quoteUnits } from "@/lib/validation/quote"
+import { clients, orderItems, orders, quotes, settings } from "@/db/schema"
 import { projectImageUrl } from "@/lib/project-images"
 
 export type OrderPdfItem = {
   description: string
+  notes: string | null
   thumbnailUrl: string | null
   quantity: number
   unitPrice: number
@@ -24,30 +24,34 @@ export type OrderPdfData = {
   currency: string
 }
 
-/** Dados do PDF do cliente: projetos do pedido (sem arquivados) com preço de venda. */
+/** Dados do PDF do cliente: itens do pedido com o preço de venda. */
 export async function loadOrderPdfData(orderId: string): Promise<OrderPdfData | null> {
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1)
   if (!order) return null
 
-  const [clientRows, quoteRows, [settingsRow]] = await Promise.all([
+  const [clientRows, itemRows, [settingsRow]] = await Promise.all([
     order.clientId
       ? db.select().from(clients).where(eq(clients.id, order.clientId)).limit(1)
       : Promise.resolve([]),
     db
-      .select()
-      .from(quotes)
-      .where(and(eq(quotes.orderId, orderId), ne(quotes.status, "archived")))
-      .orderBy(asc(quotes.createdAt)),
+      .select({
+        item: orderItems,
+        project: { thumbnailUrl: quotes.thumbnailUrl, coverImagePath: quotes.coverImagePath },
+      })
+      .from(orderItems)
+      .leftJoin(quotes, eq(orderItems.quoteId, quotes.id))
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.createdAt)),
     db.select().from(settings).limit(1),
   ])
 
-  const items = quoteRows.map((q) => ({
-    description: q.description,
-    thumbnailUrl: projectImageUrl(q),
-    // Para o cliente, quantidade = itens finais entregues.
-    quantity: quoteUnits(q),
-    unitPrice: q.realPrice,
-    total: q.realPrice * quoteUnits(q),
+  const items = itemRows.map(({ item, project }) => ({
+    description: item.description,
+    notes: item.notes,
+    thumbnailUrl: project ? projectImageUrl(project) : null,
+    quantity: item.units,
+    unitPrice: item.unitPrice,
+    total: item.unitPrice * item.units,
   }))
   const subtotal = items.reduce((sum, i) => sum + i.total, 0)
 

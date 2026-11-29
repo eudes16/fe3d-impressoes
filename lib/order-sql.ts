@@ -1,12 +1,10 @@
 import "server-only"
 
 import { sql } from "drizzle-orm"
-import { orders, quotes } from "@/db/schema"
+import { orderItems, orders } from "@/db/schema"
 
-/** Total do pedido em SQL: soma dos projetos não arquivados menos o desconto. */
-/** Unidades vendidas do projeto (ver lib/validation/quote.quoteUnits). */
-export const quoteUnitsSql = sql`coalesce(${quotes.orderUnits}, ${quotes.quantity} * ${quotes.itemsPerRun})`
+/** Total do pedido em SQL: soma dos itens (preço × unidades) menos o desconto. */
+export const orderTotalSql = sql<number>`(coalesce((select sum(${orderItems.unitPrice} * ${orderItems.units}) from ${orderItems} where ${orderItems.orderId} = ${orders.id}), 0) - ${orders.discount})`.mapWith(Number)
 
-export const orderTotalSql = sql<number>`(coalesce((select sum(${quotes.realPrice} * ${quoteUnitsSql}) from ${quotes} where ${quotes.orderId} = ${orders.id} and ${quotes.status} <> 'archived'), 0) - ${orders.discount})`.mapWith(Number)
-
-export const orderQuoteCountSql = sql<number>`(select count(*) from ${quotes} where ${quotes.orderId} = ${orders.id})`.mapWith(Number)
+/** Quantidade de itens (linhas) do pedido. */
+export const orderItemCountSql = sql<number>`(select count(*) from ${orderItems} where ${orderItems.orderId} = ${orders.id})`.mapWith(Number)

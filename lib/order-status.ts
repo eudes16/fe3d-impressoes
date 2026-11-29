@@ -22,7 +22,7 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   cancelled: ["requested"],
 }
 
-/** Status em que os projetos do pedido ainda podem ser vinculados/desvinculados ou mudar de status. */
+/** Status em que os itens do pedido ainda podem ser adicionados, editados ou removidos. */
 export const QUOTE_EDITABLE_STATUSES: OrderStatus[] = ["requested", "quoted"]
 
 export function canOrderTransition(from: OrderStatus, to: OrderStatus) {

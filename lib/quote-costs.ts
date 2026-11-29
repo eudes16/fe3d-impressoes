@@ -16,12 +16,6 @@ export type QuoteCostInput = {
   quantity: number
   /** Itens finais gerados por execução (divisor do custo). */
   itemsPerRun: number
-  /**
-   * Unidades vendidas no pedido, quando diferente de itens × quantidade
-   * (ex.: bandeja de 11, pedido de 5). Receita = preço × unidades; custo =
-   * custo por item × unidades (as sobras não pesam no pedido).
-   */
-  orderUnits?: number | null
 }
 
 export type QuoteCostFilamentItem = { weightG: number; pricePerKg: number }
@@ -101,12 +95,8 @@ export type QuoteCostBreakdown = {
   itemsPerRun: number
   /** Custo (com falhas) de cada item: custo da execução ÷ itens. */
   costPerItem: number
-  /** Itens totais: unidades do pedido ou itens por execução × quantidade. */
+  /** Itens totais: itens por execução × quantidade. */
   totalItems: number
-  /** Execuções cobradas (totalItems ÷ itemsPerRun): multiplica o custo da execução. */
-  runsCharged: number
-  /** Unidades do pedido definidas explicitamente. */
-  hasOrderUnits: boolean
   totalCost: number
   totalSuggestedPrice: number
   totalRealPrice: number
@@ -144,11 +134,9 @@ export function computeQuoteCost(
   const costPerItem = costWithFailures / itemsPerRun
   const suggestedPriceUnit = costPerItem * (input.markupPercent / 100)
   const realPriceUnit = input.realPrice
-  const hasOrderUnits = input.orderUnits != null && input.orderUnits > 0
-  const totalItems = hasOrderUnits ? input.orderUnits! : itemsPerRun * input.quantity
-  const runsCharged = totalItems / itemsPerRun
+  const totalItems = itemsPerRun * input.quantity
 
-  const totalCost = costWithFailures * runsCharged
+  const totalCost = costWithFailures * input.quantity
   const totalSuggestedPrice = suggestedPriceUnit * totalItems
   const totalRealPrice = realPriceUnit * totalItems
 
@@ -171,8 +159,6 @@ export function computeQuoteCost(
     itemsPerRun,
     costPerItem,
     totalItems,
-    runsCharged,
-    hasOrderUnits,
     totalCost,
     totalSuggestedPrice,
     totalRealPrice,

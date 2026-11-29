@@ -1,5 +1,5 @@
 import NextLink from "next/link"
-import { asc, eq } from "drizzle-orm"
+import { asc, desc, eq } from "drizzle-orm"
 import { notFound } from "next/navigation"
 import { db } from "@/db"
 import {
@@ -14,6 +14,7 @@ import {
   quoteConsumableItems,
   quotePlateItems,
   orders,
+  orderItems,
 } from "@/db/schema"
 import { Alert, Badge, HStack, Stack } from "@chakra-ui/react"
 import { formatOrderNumber } from "@/lib/validation/order"
@@ -62,13 +63,14 @@ export default async function QuoteDetailPage({
 
   if (!quote) notFound()
 
-  const [order] = quote.orderId
-    ? await db
-        .select({ id: orders.id, number: orders.number })
-        .from(orders)
-        .where(eq(orders.id, quote.orderId))
-        .limit(1)
-    : []
+  // Pedidos que usam este projeto (um projeto pode estar em vários).
+  const orderRows = await db
+    .selectDistinct({ id: orders.id, number: orders.number, orderDate: orders.orderDate })
+    .from(orderItems)
+    .innerJoin(orders, eq(orderItems.orderId, orders.id))
+    .where(eq(orderItems.quoteId, id))
+    .orderBy(desc(orders.orderDate), desc(orders.number))
+  const MAX_ORDER_BADGES = 4
 
   const defaultValues: QuoteFormValues = {
     clientId: quote.clientId,
@@ -117,9 +119,14 @@ export default async function QuoteDetailPage({
             <Badge colorPalette={quoteStatusPalette[quote.status]} variant="subtle">
               {quoteStatusLabels[quote.status]}
             </Badge>
-            {order ? (
-              <Badge colorPalette="purple" variant="outline" asChild>
-                <NextLink href={`/orders/${order.id}`}>Pedido {formatOrderNumber(order.number)}</NextLink>
+            {orderRows.slice(0, MAX_ORDER_BADGES).map((o) => (
+              <Badge key={o.id} colorPalette="purple" variant="outline" asChild>
+                <NextLink href={`/orders/${o.id}`}>Pedido {formatOrderNumber(o.number)}</NextLink>
+              </Badge>
+            ))}
+            {orderRows.length > MAX_ORDER_BADGES ? (
+              <Badge colorPalette="purple" variant="outline">
+                +{orderRows.length - MAX_ORDER_BADGES} pedidos
               </Badge>
             ) : null}
             {quote.isTemplate ? (
@@ -153,7 +160,6 @@ export default async function QuoteDetailPage({
         filamentOptions={filamentRows}
         consumableOptions={consumableRows}
         teamOptions={teamRows}
-        orderUnits={quote.orderUnits}
         settingsRow={
           settingsRows[0] ?? {
             id: "",

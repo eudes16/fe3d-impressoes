@@ -10,12 +10,13 @@ import {
   quoteFilamentItems,
   quotes,
   settings,
+  type ItemUnitCosts,
 } from "@/db/schema"
 import { computeQuoteCost } from "@/lib/quote-costs"
 
 type QuoteRow = typeof quotes.$inferSelect
 
-/** Valores do projeto já multiplicados pelas execuções cobradas (ver quote-costs.runsCharged). */
+/** Valores de um item (ou pedido) já multiplicados pelas unidades. */
 export type QuoteFinancials = {
   filament: number
   electricity: number
@@ -42,6 +43,16 @@ export const EMPTY_FINANCIALS: QuoteFinancials = {
   profit: 0,
 }
 
+export const EMPTY_UNIT_COSTS: ItemUnitCosts = {
+  filament: 0,
+  electricity: 0,
+  depreciation: 0,
+  labor: 0,
+  consumablesStock: 0,
+  consumablesMisc: 0,
+  failureBuffer: 0,
+}
+
 export function sumFinancials(list: QuoteFinancials[]): QuoteFinancials {
   return list.reduce(
     (acc, f) => {
@@ -53,14 +64,31 @@ export function sumFinancials(list: QuoteFinancials[]): QuoteFinancials {
   )
 }
 
+export const unitCostTotal = (c: ItemUnitCosts) =>
+  c.filament +
+  c.electricity +
+  c.depreciation +
+  c.labor +
+  c.consumablesStock +
+  c.consumablesMisc +
+  c.failureBuffer
+
+export type ProjectUnitValues = {
+  unitPrice: number
+  unitCosts: ItemUnitCosts
+  unitCost: number
+}
+
 /**
- * Custo/receita de cada projeto, com os preços atuais de filamento,
- * consumível, impressora e configurações (mesma fórmula da tela do projeto).
+ * Preço e custo de UMA unidade de cada projeto, com os preços atuais de
+ * filamento, consumível, impressora e configurações (mesma fórmula da tela do
+ * projeto): custo da execução ÷ itens por execução. É o que fica congelado no
+ * item do pedido.
  */
-export async function computeQuotesFinancials(
+export async function computeProjectUnitValues(
   rows: QuoteRow[]
-): Promise<Map<string, QuoteFinancials>> {
-  const result = new Map<string, QuoteFinancials>()
+): Promise<Map<string, ProjectUnitValues>> {
+  const result = new Map<string, ProjectUnitValues>()
   if (rows.length === 0) return result
 
   const ids = rows.map((r) => r.id)
@@ -117,45 +145,56 @@ export async function computeQuotesFinancials(
       filamentsByQuote.get(row.id) ?? [],
       consumablesByQuote.get(row.id) ?? []
     )
-    const qty = b.runsCharged
-    result.set(row.id, {
-      filament: b.filament * qty,
-      electricity: b.electricity * qty,
-      depreciation: b.depreciation * qty,
-      labor: (b.prep + b.post) * qty,
-      consumablesStock: b.consumablesStock * qty,
-      consumablesMisc: b.consumablesMisc * qty,
-      failureBuffer: (b.costWithFailures - b.subtotal) * qty,
-      totalCost: b.totalCost,
-      revenue: b.totalRealPrice,
-      profit: b.profit,
-    })
+    const per = b.itemsPerRun
+    const unitCosts: ItemUnitCosts = {
+      filament: b.filament / per,
+      electricity: b.electricity / per,
+      depreciation: b.depreciation / per,
+      labor: (b.prep + b.post) / per,
+      consumablesStock: b.consumablesStock / per,
+      consumablesMisc: b.consumablesMisc / per,
+      failureBuffer: (b.costWithFailures - b.subtotal) / per,
+    }
+    result.set(row.id, { unitPrice: row.realPrice, unitCosts, unitCost: b.costPerItem })
   }
   return result
 }
 
-/** Projeto conta no total do pedido? Arquivados ficam de fora. */
-export function quoteCountsInOrder(status: QuoteRow["status"]) {
-  return status !== "archived"
+export type OrderItemValues = {
+  units: number
+  unitPrice: number
+  unitCosts: ItemUnitCosts
+}
+
+/** Custo e receita de um item do pedido (valores congelados × unidades). */
+export function itemFinancials(item: OrderItemValues): QuoteFinancials {
+  const c = { ...EMPTY_UNIT_COSTS, ...item.unitCosts }
+  const u = item.units
+  const totalCost = unitCostTotal(c) * u
+  const revenue = item.unitPrice * u
+  return {
+    filament: c.filament * u,
+    electricity: c.electricity * u,
+    depreciation: c.depreciation * u,
+    labor: c.labor * u,
+    consumablesStock: c.consumablesStock * u,
+    consumablesMisc: c.consumablesMisc * u,
+    failureBuffer: c.failureBuffer * u,
+    totalCost,
+    revenue,
+    profit: revenue - totalCost,
+  }
 }
 
 export type OrderFinancials = QuoteFinancials & {
-  /** Soma dos projetos antes do desconto. */
+  /** Soma dos itens antes do desconto. */
   subtotal: number
   discount: number
 }
 
-/** Totais do pedido: soma dos projetos válidos, menos o desconto. */
-export function orderFinancials(
-  quoteRows: QuoteRow[],
-  byQuote: Map<string, QuoteFinancials>,
-  discount: number
-): OrderFinancials {
-  const sum = sumFinancials(
-    quoteRows
-      .filter((q) => quoteCountsInOrder(q.status))
-      .map((q) => byQuote.get(q.id) ?? EMPTY_FINANCIALS)
-  )
+/** Totais do pedido: soma dos itens, menos o desconto. */
+export function orderFinancials(items: OrderItemValues[], discount: number): OrderFinancials {
+  const sum = sumFinancials(items.map(itemFinancials))
   const revenue = sum.revenue - discount
   return {
     ...sum,

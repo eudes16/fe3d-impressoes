@@ -16,9 +16,8 @@ import {
 import { Badge, Box, Card, Link, SimpleGrid, Stack, Table, Text } from "@chakra-ui/react"
 
 import { db } from "@/db"
-import { clients, orders, quotes } from "@/db/schema"
+import { clients, orderItems, orders } from "@/db/schema"
 import {
-  computeQuotesFinancials,
   orderFinancials,
   sumFinancials,
   type OrderFinancials,
@@ -107,8 +106,8 @@ export default async function FinancePage({
   const statusParam = first(sp.status)
   const clientParam = first(sp.client)
 
-  // O financeiro é por pedido: faturamento = soma dos projetos válidos do
-  // pedido menos o desconto; custo = soma dos custos desses projetos.
+  // O financeiro é por pedido: faturamento = soma dos itens menos o
+  // desconto; custo = custo congelado de cada item × unidades.
   // Filtra pela data do pedido (competência), que pode ser retroativa.
   const conditions: SQL[] = [
     gte(orders.orderDate, isoDay(from)),
@@ -143,22 +142,20 @@ export default async function FinancePage({
   ])
 
   const orderIds = orderRows.map((o) => o.id)
-  const quoteRows = orderIds.length
-    ? await db.select().from(quotes).where(inArray(quotes.orderId, orderIds))
+  const itemRows = orderIds.length
+    ? await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds))
     : []
-  const byQuote = await computeQuotesFinancials(quoteRows)
-  const quotesByOrder = new Map<string, typeof quoteRows>()
-  for (const q of quoteRows) {
-    if (!q.orderId) continue
-    const list = quotesByOrder.get(q.orderId) ?? []
-    list.push(q)
-    quotesByOrder.set(q.orderId, list)
+  const itemsByOrder = new Map<string, typeof itemRows>()
+  for (const item of itemRows) {
+    const list = itemsByOrder.get(item.orderId) ?? []
+    list.push(item)
+    itemsByOrder.set(item.orderId, list)
   }
 
   const results: { row: (typeof orderRows)[number]; fin: OrderFinancials }[] = orderRows.map(
     (row) => ({
       row,
-      fin: orderFinancials(quotesByOrder.get(row.id) ?? [], byQuote, row.discount),
+      fin: orderFinancials(itemsByOrder.get(row.id) ?? [], row.discount),
     })
   )
 

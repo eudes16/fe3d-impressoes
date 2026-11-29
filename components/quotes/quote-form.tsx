@@ -123,7 +123,6 @@ export function QuoteForm({
   consumableOptions,
   teamOptions,
   settingsRow,
-  orderUnits = null,
 }: {
   quoteId?: string
   defaultValues: QuoteFormValues
@@ -133,8 +132,6 @@ export function QuoteForm({
   consumableOptions: ConsumableOption[]
   teamOptions: SimpleOption[]
   settingsRow: SettingsRow
-  /** Unidades definidas no pedido (ver actions/orders.setQuoteOrderUnits). */
-  orderUnits?: number | null
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -275,6 +272,7 @@ export function QuoteForm({
         toast.error(result.error)
         return
       }
+      result.warnings?.forEach((w) => toast.warning(w))
       toast.success("Projeto salvo.")
       router.push(`/projects/${result.id}`)
       router.refresh()
@@ -646,11 +644,7 @@ export function QuoteForm({
                 </FormField>
                 <FormField
                   label="Quantidade"
-                  helperText={
-                    orderUnits
-                      ? `Vezes que o projeto inteiro será impresso. O pedido usa ${orderUnits} unidade(s) — ajuste no pedido.`
-                      : "Vezes que o projeto inteiro será impresso."
-                  }
+                  helperText="Vezes que o projeto inteiro é impresso (base do custo e do preço sugerido)."
                 >
                   <Input
                     type="number"
@@ -689,7 +683,6 @@ export function QuoteForm({
               realPrice: values.realPrice ?? 0,
               quantity: values.quantity ?? 1,
               itemsPerRun: values.itemsPerRun ?? 1,
-              orderUnits,
             }}
             printer={
               selectedPrinter

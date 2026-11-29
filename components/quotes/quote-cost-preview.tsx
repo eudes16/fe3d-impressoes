@@ -97,21 +97,12 @@ export function QuoteCostPreview({
         <Row
           label="Itens totais"
           value={
-            cost.hasOrderUnits
-              ? `${cost.totalItems} (pedido)`
-              : cost.itemsPerRun > 1
-                ? `${cost.itemsPerRun} × ${cost.quantity} = ${cost.totalItems}`
-                : String(cost.totalItems)
+            cost.itemsPerRun > 1
+              ? `${cost.itemsPerRun} × ${cost.quantity} = ${cost.totalItems}`
+              : String(cost.totalItems)
           }
         />
-        <Row
-          label={
-            cost.hasOrderUnits
-              ? `Custo total (${cost.totalItems} × custo/item)`
-              : `Custo total (×${cost.quantity})`
-          }
-          value={currency(cost.totalCost)}
-        />
+        <Row label={`Custo total (×${cost.quantity})`} value={currency(cost.totalCost)} />
         <Row label="Preço sugerido total" value={currency(cost.totalSuggestedPrice)} />
         <Row label="Preço real total" value={currency(cost.totalRealPrice)} strong />
         <Row
