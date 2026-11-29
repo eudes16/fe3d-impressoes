@@ -3,6 +3,7 @@ import { Stack } from "@chakra-ui/react"
 import { db } from "@/db"
 import { clients } from "@/db/schema"
 import { OrderForm } from "@/components/orders/order-form"
+import { todayInSaoPaulo } from "@/lib/validation/order"
 
 export default async function NewOrderPage() {
   const clientRows = await db
@@ -14,7 +15,15 @@ export default async function NewOrderPage() {
     <Stack gap="4" maxW="4xl">
       <OrderForm
         clients={clientRows}
-        defaultValues={{ title: "", clientId: null, priority: "medium", dueDate: "", discount: 0, notes: "" }}
+        defaultValues={{
+          title: "",
+          clientId: null,
+          priority: "medium",
+          orderDate: todayInSaoPaulo(),
+          dueDate: "",
+          discount: 0,
+          notes: "",
+        }}
       />
     </Stack>
   )

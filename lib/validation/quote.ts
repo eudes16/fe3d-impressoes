@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { sliceSettingsSchema } from "@/lib/slice-settings"
 
 export const quoteStatusValues = ["draft", "ready", "archived"] as const
 
@@ -19,6 +20,7 @@ export const quotePlateItemSchema = z.object({
   label: z.string().trim().min(1, "Informe um nome para o prato."),
   printTimeH: z.number().min(0),
   weightG: z.number().min(0),
+  settings: sliceSettingsSchema.nullable().optional(),
 })
 
 export const quoteFormSchema = z.object({
@@ -40,8 +42,10 @@ export const quoteFormSchema = z.object({
   markupPercent: z.number().min(0),
   realPrice: z.number().min(0),
   quantity: z.number().int().min(1),
+  itemsPerRun: z.number().int("Use um número inteiro.").min(1, "Mínimo 1 item."),
 
   thumbnailUrl: z.string().nullable().optional(),
+  coverImagePath: z.string().nullable().optional(),
   modelName: z.string().nullable().optional(),
   source3mfFilename: z.string().nullable().optional(),
   // Só vale na criação (projeto novo aberto a partir de um pedido); o

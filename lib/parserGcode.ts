@@ -1,4 +1,5 @@
 import type { SliceData, SliceFilament } from "@/lib/parser3mf"
+import { extractSliceSettings } from "@/lib/slice-settings"
 
 // Parser de metadados de .gcode fatiado pelo Creality Print (fork da família
 // Bambu Studio/OrcaSlicer — não confundir com o formato clássico do
@@ -167,6 +168,7 @@ export function parseGcode(
       filaments,
       modelName: guessModelName(headText, fileNameHint),
       thumbnailBase64: extractThumbnail(headText),
+      settings: extractSliceSettings((key) => configMap[key]),
     }
   } catch (err) {
     console.error("[parseGcode] falha ao interpretar o .gcode", err)

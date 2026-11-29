@@ -1,4 +1,5 @@
 import { Document, Page, Text, View, Image as PdfImage } from "@react-pdf/renderer"
+import { projectImageUrl } from "@/lib/project-images"
 import { pdfStyles as s } from "./styles"
 import type { QuotePdfData } from "./quote-pdf-data"
 
@@ -13,6 +14,7 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
     filamentLines,
     consumableLines,
     cost,
+    sliceSummary,
     statusLabel,
     currency,
   } = data
@@ -28,8 +30,8 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
           </View>
         </View>
 
-        {quote.thumbnailUrl ? (
-          <PdfImage src={quote.thumbnailUrl} style={s.thumbnail} />
+        {projectImageUrl(quote) ? (
+          <PdfImage src={projectImageUrl(quote)!} style={s.thumbnail} />
         ) : null}
 
         <View style={s.section}>
@@ -73,6 +75,20 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
             </View>
           ) : null}
         </View>
+
+        {sliceSummary.length > 0 ? (
+          <View style={s.section}>
+            <Text style={s.sectionTitle}>Fatiamento</Text>
+            {sliceSummary.map((row) => (
+              <View key={row.label} style={s.row}>
+                <Text style={s.rowLabel}>{row.label}</Text>
+                <Text style={s.rowValue}>
+                  {row.value ?? row.perPlate!.map((p) => `${p.plate}: ${p.value}`).join(" · ")}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         {consumableLines.length > 0 ? (
           <View style={s.section}>
@@ -133,6 +149,10 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
             <Text style={s.rowValue}>{quote.markupPercent}%</Text>
           </View>
           <View style={s.row}>
+            <Text style={s.rowLabel}>Custo por item</Text>
+            <Text style={s.rowValue}>{money(currency, cost.costPerItem)}</Text>
+          </View>
+          <View style={s.row}>
             <Text style={s.rowLabel}>Preço sugerido (unit.)</Text>
             <Text style={s.rowValue}>{money(currency, cost.suggestedPriceUnit)}</Text>
           </View>
@@ -141,8 +161,10 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
             <Text style={s.rowValue}>{money(currency, cost.realPriceUnit)}</Text>
           </View>
           <View style={s.row}>
-            <Text style={s.rowLabel}>Quantidade</Text>
-            <Text style={s.rowValue}>{quote.quantity}</Text>
+            <Text style={s.rowLabel}>Itens produzidos × quantidade</Text>
+            <Text style={s.rowValue}>
+              {cost.itemsPerRun} × {cost.quantity} = {cost.totalItems} itens
+            </Text>
           </View>
           <View style={s.row}>
             <Text style={s.rowLabel}>Custo total</Text>

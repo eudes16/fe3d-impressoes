@@ -36,6 +36,7 @@ function orderColumns(data: OrderFormValues) {
     title: data.title,
     clientId: data.clientId || null,
     priority: data.priority,
+    orderDate: data.orderDate,
     dueDate: data.dueDate || null,
     discount: data.discount,
     notes: data.notes?.trim() || null,

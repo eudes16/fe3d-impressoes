@@ -1,9 +1,9 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 import Image from "next/image"
-import { Check } from "lucide-react"
+import { Check, Plus } from "lucide-react"
 
 import {
   Box,
@@ -11,12 +11,17 @@ import {
   CloseButton,
   Dialog,
   HStack,
+  IconButton,
   Portal,
   Table,
   Text,
 } from "@chakra-ui/react"
 import { SimpleSelect } from "@/components/chakra/simple-select"
 import { ColorDots } from "@/components/chakra/color-dots"
+import {
+  FilamentQuickDialog,
+  type FilamentPrefill,
+} from "@/components/filaments/filament-quick-dialog"
 import { filamentSelectItem } from "@/lib/filament-label"
 import type { SliceData } from "@/lib/parser3mf"
 import type { filaments } from "@/db/schema"
@@ -51,15 +56,23 @@ export function Import3mfDialog({
   pending,
   filamentOptions,
   onMappingChange,
+  onFilamentCreated,
   onConfirm,
   onCancel,
 }: {
   pending: PendingImport | null
   filamentOptions: FilamentOption[]
   onMappingChange: (index: number, filamentId: string | null) => void
+  /** Filamento cadastrado pelo "+" de uma linha — já deve ficar vinculado a ela. */
+  onFilamentCreated: (index: number, filament: FilamentOption) => void
   onConfirm: () => void
   onCancel: () => void
 }) {
+  // Linha cujo "+" abriu o cadastro rápido, com os dados detectados nela.
+  const [creating, setCreating] = useState<{ index: number; prefill: FilamentPrefill } | null>(
+    null
+  )
+
   const selectItems = useMemo(
     () => [
       { value: SKIP, label: "Não vincular" },
@@ -119,7 +132,7 @@ export function Import3mfDialog({
                     <Table.Row bg="transparent">
                       <Table.ColumnHeader>Detectado no arquivo</Table.ColumnHeader>
                       <Table.ColumnHeader w="24">Peso</Table.ColumnHeader>
-                      <Table.ColumnHeader w="64">Vincular a</Table.ColumnHeader>
+                      <Table.ColumnHeader w="80">Vincular a</Table.ColumnHeader>
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
@@ -153,13 +166,36 @@ export function Import3mfDialog({
                           </Table.Cell>
                           <Table.Cell>{sf.weightG.toFixed(1)} g</Table.Cell>
                           <Table.Cell>
-                            <SimpleSelect
-                              items={selectItems}
-                              value={pending.mapping[index] ?? SKIP}
-                              onValueChange={(v) =>
-                                onMappingChange(index, v === SKIP ? null : v)
-                              }
-                            />
+                            <HStack gap="2">
+                              <Box flex="1" minW="0">
+                                <SimpleSelect
+                                  items={selectItems}
+                                  value={pending.mapping[index] ?? SKIP}
+                                  onValueChange={(v) =>
+                                    onMappingChange(index, v === SKIP ? null : v)
+                                  }
+                                />
+                              </Box>
+                              <IconButton
+                                variant="outline"
+                                size="sm"
+                                aria-label="Cadastrar novo filamento"
+                                title="Cadastrar novo filamento"
+                                onClick={() =>
+                                  setCreating({
+                                    index,
+                                    prefill: {
+                                      name: [sf.vendor, sf.type].filter(Boolean).join(" "),
+                                      vendor: sf.vendor || null,
+                                      materialType: sf.type || null,
+                                      colors: sf.colorHex ? [sf.colorHex] : [],
+                                    },
+                                  })
+                                }
+                              >
+                                <Plus />
+                              </IconButton>
+                            </HStack>
                           </Table.Cell>
                         </Table.Row>
                       )
@@ -183,6 +219,15 @@ export function Import3mfDialog({
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>
+
+      <FilamentQuickDialog
+        prefill={creating?.prefill ?? null}
+        onClose={() => setCreating(null)}
+        onCreated={(filament) => {
+          if (creating) onFilamentCreated(creating.index, filament)
+          setCreating(null)
+        }}
+      />
     </Dialog.Root>
   )
 }

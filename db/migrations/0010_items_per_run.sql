@@ -1,0 +1,1 @@
+ALTER TABLE "sales"."quotes" ADD COLUMN "items_per_run" integer DEFAULT 1 NOT NULL;

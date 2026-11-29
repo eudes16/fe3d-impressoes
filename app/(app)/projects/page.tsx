@@ -21,7 +21,7 @@ import { ensurePageInRange } from "@/components/list/ensure-page"
 const SORTS = ["description", "client", "status", "total", "createdAt"] as const
 const DEFAULTS = { sort: "createdAt", dir: "desc" } as const
 
-const total = sql`${quotes.realPrice} * ${quotes.quantity}`
+const total = sql`${quotes.realPrice} * ${quotes.quantity} * ${quotes.itemsPerRun}`
 const SORT_COLUMNS = {
   description: quotes.description,
   client: clients.name,
@@ -71,6 +71,7 @@ export default async function QuotesPage({
         isTemplate: quotes.isTemplate,
         realPrice: quotes.realPrice,
         quantity: quotes.quantity,
+        itemsPerRun: quotes.itemsPerRun,
         createdAt: quotes.createdAt,
         clientName: clients.name,
       })
@@ -167,7 +168,7 @@ export default async function QuotesPage({
                       ) : null}
                     </HStack>
                   </Table.Cell>
-                  <Table.Cell fontWeight="semibold">{formatBRL(q.realPrice * q.quantity)}</Table.Cell>
+                  <Table.Cell fontWeight="semibold">{formatBRL(q.realPrice * q.quantity * q.itemsPerRun)}</Table.Cell>
                   <Table.Cell color="fg.muted">
                     {q.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                   </Table.Cell>

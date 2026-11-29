@@ -85,9 +85,23 @@ export function QuoteCostPreview({
           label={`Com falhas (${settings.failureRatePercent}%)`}
           value={currency(cost.costWithFailures)}
         />
+        {cost.itemsPerRun > 1 ? (
+          <Row
+            label={`Custo por item (÷${cost.itemsPerRun})`}
+            value={currency(cost.costPerItem)}
+          />
+        ) : null}
         <Row label="Preço sugerido (unit.)" value={currency(cost.suggestedPriceUnit)} />
         <Row label="Preço real (unit.)" value={currency(cost.realPriceUnit)} />
         <Separator my="2" />
+        <Row
+          label="Itens totais"
+          value={
+            cost.itemsPerRun > 1
+              ? `${cost.itemsPerRun} × ${cost.quantity} = ${cost.totalItems}`
+              : String(cost.totalItems)
+          }
+        />
         <Row label={`Custo total (×${cost.quantity})`} value={currency(cost.totalCost)} />
         <Row label="Preço sugerido total" value={currency(cost.totalSuggestedPrice)} />
         <Row label="Preço real total" value={currency(cost.totalRealPrice)} strong />

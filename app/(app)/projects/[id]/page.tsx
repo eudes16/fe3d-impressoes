@@ -87,7 +87,9 @@ export default async function QuoteDetailPage({
     markupPercent: quote.markupPercent,
     realPrice: quote.realPrice,
     quantity: quote.quantity,
+    itemsPerRun: quote.itemsPerRun,
     thumbnailUrl: quote.thumbnailUrl,
+    coverImagePath: quote.coverImagePath,
     modelName: quote.modelName,
     source3mfFilename: quote.source3mfFilename,
     filamentItems: filamentItemRows.map((i) => ({
@@ -102,6 +104,7 @@ export default async function QuoteDetailPage({
       label: i.label,
       printTimeH: i.printTimeH,
       weightG: i.weightG,
+      settings: i.settings,
     })),
   }
 

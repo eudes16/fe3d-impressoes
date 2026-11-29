@@ -1,4 +1,5 @@
 import JSZip from "jszip"
+import { extractSliceSettings, type SliceSettings } from "@/lib/slice-settings"
 
 // Porta fiel de lib/core/utils/gcode_3mf_parser.dart do app Flutter legado —
 // mesma abordagem por regex (o slice_info.config não é XML bem-formado o
@@ -23,6 +24,8 @@ export type SliceData = {
   filaments: SliceFilament[]
   modelName: string
   thumbnailBase64: string | null
+  /** Configurações do fatiador (altura de camada, paredes, suporte...). */
+  settings: SliceSettings | null
 }
 
 const METADATA_RE = /<metadata\s+key="([^"]+)"\s+value="([^"]*)"/g
@@ -95,10 +98,12 @@ export async function parseGcode3mf(
 
     // ── project_settings.config (JSON) — vendor/notes por slot ──
     let layerHeight = ""
+    let sliceSettings: SliceSettings | null = null
     if (settingsContent) {
       try {
         const settings = JSON.parse(settingsContent) as Record<string, unknown>
         layerHeight = settings["layer_height"]?.toString() ?? ""
+        sliceSettings = extractSliceSettings((key) => settings[key])
 
         const vendors = settings["filament_vendor"]
         if (Array.isArray(vendors)) {
@@ -134,6 +139,7 @@ export async function parseGcode3mf(
       filaments: rawFilaments,
       modelName,
       thumbnailBase64,
+      settings: sliceSettings,
     }
   } catch {
     return null

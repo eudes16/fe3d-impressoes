@@ -71,7 +71,8 @@ export default async function DashboardPage() {
   const months = lastMonths(MONTHS)
   // Fuso como literal (constante do código): com parâmetro, o Postgres não
   // reconhece o GROUP BY como a mesma expressão do SELECT.
-  const monthKey = sql<string>`to_char(${orders.createdAt} at time zone '${sql.raw(TZ)}', 'YYYY-MM')`
+  // Mês pela data do pedido (competência, pode ser retroativa).
+  const monthKey = sql<string>`to_char(${orders.orderDate}, 'YYYY-MM')`
 
   const [
     allFilaments,
@@ -111,16 +112,14 @@ export default async function DashboardPage() {
       .where(
         and(
           inArray(orders.status, [...SOLD_ORDER_STATUSES]),
-          // Margem de 1 dia cobre a diferença de fuso; o agrupamento por
-          // to_char já é no fuso certo.
-          gte(orders.createdAt, new Date(months[0].start.getTime() - 86_400_000))
+          gte(orders.orderDate, `${months[0].key}-01`)
         )
       )
       .groupBy(monthKey),
     db
       .select({ month: monthKey, count: count() })
       .from(orders)
-      .where(gte(orders.createdAt, new Date(months.at(-2)!.start.getTime() - 86_400_000)))
+      .where(gte(orders.orderDate, `${months.at(-2)!.key}-01`))
       .groupBy(monthKey),
     db.select({ clientCount: count() }).from(clients),
   ])

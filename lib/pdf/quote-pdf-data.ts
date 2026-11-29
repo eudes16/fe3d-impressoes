@@ -6,6 +6,7 @@ import {
   quotes,
   quoteFilamentItems,
   quoteConsumableItems,
+  quotePlateItems,
   clients,
   printers,
   filaments,
@@ -15,6 +16,7 @@ import {
 } from "@/db/schema"
 import { computeQuoteCost, type QuoteCostBreakdown } from "@/lib/quote-costs"
 import { quoteStatusLabels } from "@/lib/validation/quote"
+import { sliceSettingsSummary, type SliceSummaryRow } from "@/lib/slice-settings"
 
 export type QuotePdfData = {
   quote: typeof quotes.$inferSelect
@@ -24,6 +26,7 @@ export type QuotePdfData = {
   filamentLines: { name: string; weightG: number }[]
   consumableLines: { name: string; quantity: number }[]
   cost: QuoteCostBreakdown
+  sliceSummary: SliceSummaryRow[]
   statusLabel: string
   currency: string
 }
@@ -39,7 +42,7 @@ export async function loadQuotePdfData(quoteId: string): Promise<QuotePdfData | 
     .limit(1)
   if (!printer) return null
 
-  const [[settingsRow], client, assignedUserRows, filamentItemRows, consumableItemRows] =
+  const [[settingsRow], client, assignedUserRows, filamentItemRows, consumableItemRows, plateRows] =
     await Promise.all([
       db.select().from(settings).limit(1),
       quote.clientId
@@ -50,6 +53,7 @@ export async function loadQuotePdfData(quoteId: string): Promise<QuotePdfData | 
         : Promise.resolve([]),
       db.select().from(quoteFilamentItems).where(eq(quoteFilamentItems.quoteId, quoteId)),
       db.select().from(quoteConsumableItems).where(eq(quoteConsumableItems.quoteId, quoteId)),
+      db.select().from(quotePlateItems).where(eq(quotePlateItems.quoteId, quoteId)),
     ])
 
   const filamentIds = filamentItemRows.map((i) => i.filamentId)
@@ -102,6 +106,7 @@ export async function loadQuotePdfData(quoteId: string): Promise<QuotePdfData | 
       quantity: i.quantity,
     })),
     cost,
+    sliceSummary: sliceSettingsSummary(plateRows),
     statusLabel: quoteStatusLabels[quote.status],
     currency: settingsRow_.currency,
   }

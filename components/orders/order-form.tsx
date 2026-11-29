@@ -66,7 +66,7 @@ export function OrderForm({
           <Input {...form.register("title")} placeholder="Ex.: Lembrancinhas casamento Ana" />
         </FormField>
 
-        <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} gap="4">
+        <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} gap="4">
           <FormField label="Cliente">
             <Controller
               control={form.control}
@@ -88,6 +88,14 @@ export function OrderForm({
                 />
               )}
             />
+          </FormField>
+          <FormField
+            label="Data do pedido"
+            required
+            errorText={errors.orderDate?.message}
+            helperText="Mês em que entra no financeiro; pode ser retroativa."
+          >
+            <Input type="date" size="sm" {...form.register("orderDate")} />
           </FormField>
           <FormField label="Prazo de entrega" errorText={errors.dueDate?.message}>
             <Input type="date" size="sm" {...form.register("dueDate")} />

@@ -1,0 +1,1 @@
+ALTER TABLE "sales"."quote_plate_items" ADD COLUMN "settings" jsonb;

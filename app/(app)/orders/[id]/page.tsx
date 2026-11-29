@@ -40,6 +40,7 @@ import {
   orderPriorityPalette,
   orderStatusLabels,
   orderStatusPalette,
+  formatISODate,
 } from "@/lib/validation/order"
 
 const TZ = "America/Sao_Paulo"
@@ -91,6 +92,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             clientName: clients.name,
             realPrice: quotes.realPrice,
             quantity: quotes.quantity,
+            itemsPerRun: quotes.itemsPerRun,
           })
           .from(quotes)
           .leftJoin(clients, eq(quotes.clientId, clients.id))
@@ -111,7 +113,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       id: q.id,
       description: q.description,
       status: q.status,
-      quantity: q.quantity,
+      quantity: q.quantity * q.itemsPerRun,
       revenue: f.revenue,
       cost: f.totalCost,
       profit: f.profit,
@@ -125,7 +127,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       description: q.description,
       status: q.status,
       clientName: q.clientName,
-      total: q.realPrice * q.quantity,
+      total: q.realPrice * q.quantity * q.itemsPerRun,
       sameClient: !!order.clientId && q.clientId === order.clientId,
     }))
     .sort((a, b) => Number(b.sameClient) - Number(a.sameClient))
@@ -182,6 +184,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               title: order.title,
               clientId: order.clientId,
               priority: order.priority,
+              orderDate: order.orderDate,
               dueDate: order.dueDate ?? "",
               discount: order.discount,
               notes: order.notes ?? "",
@@ -226,7 +229,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             />
             <Separator my="2" />
             <Box textStyle="xs" color="fg.muted">
-              <Text>Criado em {order.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}</Text>
+              <Text>Data do pedido {formatISODate(order.orderDate)}</Text>
+              <Text>Registrado em {order.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}</Text>
               {order.deliveredAt ? (
                 <Text>
                   Entregue em {order.deliveredAt.toLocaleDateString("pt-BR", { timeZone: TZ })}

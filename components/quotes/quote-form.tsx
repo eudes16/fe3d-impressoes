@@ -6,19 +6,18 @@ import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Plus, Trash2, Upload } from "lucide-react"
 import { toast } from "@/components/chakra/toaster"
-import Image from "next/image"
 
 import { saveQuote } from "@/actions/quotes"
 import { parseGcode3mf, matchFilament } from "@/lib/parser3mf"
 import { parseGcode } from "@/lib/parserGcode"
 import { filamentSelectItem, consumableLabel } from "@/lib/filament-label"
 import { formatHours } from "@/lib/format"
+import { sliceSettingsSummary } from "@/lib/slice-settings"
 import {
   quoteFormSchema,
   type QuoteFormValues,
 } from "@/lib/validation/quote"
 import {
-  Box,
   Button,
   Card,
   Flex,
@@ -35,6 +34,8 @@ import {
 import { FormField } from "@/components/chakra/entity-form-dialog"
 import { SimpleSelect } from "@/components/chakra/simple-select"
 import { QuoteCostPreview } from "@/components/quotes/quote-cost-preview"
+import { ProjectCoverField } from "@/components/quotes/project-cover-field"
+import { SliceSettingsCard } from "@/components/quotes/slice-settings-card"
 import {
   Import3mfDialog,
   type PendingImport,
@@ -118,7 +119,7 @@ export function QuoteForm({
   defaultValues,
   clients,
   printerOptions,
-  filamentOptions,
+  filamentOptions: serverFilamentOptions,
   consumableOptions,
   teamOptions,
   settingsRow,
@@ -136,6 +137,13 @@ export function QuoteForm({
   const [pending, startTransition] = useTransition()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  // Bobinas cadastradas na importação: entram nas opções na hora, antes do
+  // servidor devolver a lista atualizada (o refresh deduplica pelo id).
+  const [createdFilaments, setCreatedFilaments] = useState<FilamentOption[]>([])
+  const filamentOptions = useMemo(() => {
+    const known = new Set(serverFilamentOptions.map((f) => f.id))
+    return [...serverFilamentOptions, ...createdFilaments.filter((f) => !known.has(f.id))]
+  }, [serverFilamentOptions, createdFilaments])
 
   const form = useForm<QuoteFormValues>({
     resolver: zodResolver(quoteFormSchema),
@@ -189,6 +197,12 @@ export function QuoteForm({
     })
   }
 
+  function handleFilamentCreated(index: number, filament: FilamentOption) {
+    setCreatedFilaments((prev) => [...prev, filament])
+    updateImportMapping(index, filament.id)
+    router.refresh()
+  }
+
   function confirmImport() {
     if (!pendingImport) return
     const { data, filename, mapping } = pendingImport
@@ -229,6 +243,7 @@ export function QuoteForm({
       label: plateLabel,
       printTimeH: round2(data.printTimeH),
       weightG: round2(plateWeight),
+      settings: data.settings,
     })
 
     if (!form.getValues("thumbnailUrl") && data.thumbnailBase64) {
@@ -264,6 +279,13 @@ export function QuoteForm({
   }
 
   const thumbnailUrl = values.thumbnailUrl
+  const sliceSummary = useMemo(
+    () =>
+      sliceSettingsSummary(
+        (values.plateItems ?? []).map((p) => ({ label: p?.label ?? "", settings: p?.settings }))
+      ),
+    [values.plateItems]
+  )
   const errors = form.formState.errors
 
   const printerItems = useMemo(
@@ -327,23 +349,13 @@ export function QuoteForm({
               </Button>
             </SectionHeader>
             <Card.Body gap="4">
-              {thumbnailUrl ? (
-                <Box
-                  alignSelf="start"
-                  rounded="l2"
-                  borderWidth="1px"
-                  overflow="hidden"
-                >
-                  <Image
-                    src={thumbnailUrl}
-                    alt="Prévia do modelo"
-                    width={120}
-                    height={120}
-                    unoptimized
-                    style={{ objectFit: "cover" }}
-                  />
-                </Box>
-              ) : null}
+              <ProjectCoverField
+                coverPath={values.coverImagePath}
+                slicerThumbnail={thumbnailUrl}
+                onChange={(path) =>
+                  form.setValue("coverImagePath", path, { shouldDirty: true })
+                }
+              />
 
               <FormField label="Descrição" errorText={errors.description?.message}>
                 <Textarea
@@ -560,6 +572,10 @@ export function QuoteForm({
             </Card.Root>
           ) : null}
 
+          {plateFields.fields.length > 0 ? (
+            <SliceSettingsCard rows={sliceSummary} />
+          ) : null}
+
           <Card.Root>
             <SectionHeader title="Tempos" />
             <Card.Body>
@@ -606,17 +622,33 @@ export function QuoteForm({
                     {...form.register("markupPercent", { valueAsNumber: true })}
                   />
                 </FormField>
-                <FormField label="Preço cotado unit. (R$)">
+                <FormField label="Preço cotado por item (R$)">
                   <Input
                     type="number"
                     step="0.01"
                     {...form.register("realPrice", { valueAsNumber: true })}
                   />
                 </FormField>
-                <FormField label="Quantidade">
+                <FormField
+                  label="Itens produzidos"
+                  helperText="Peças finais que o projeto gera (bandeja com 11 bonecos = 11)."
+                  errorText={form.formState.errors.itemsPerRun?.message}
+                >
                   <Input
                     type="number"
                     step="1"
+                    min="1"
+                    {...form.register("itemsPerRun", { valueAsNumber: true })}
+                  />
+                </FormField>
+                <FormField
+                  label="Quantidade"
+                  helperText="Vezes que o projeto inteiro será impresso."
+                >
+                  <Input
+                    type="number"
+                    step="1"
+                    min="1"
                     {...form.register("quantity", { valueAsNumber: true })}
                   />
                 </FormField>
@@ -649,6 +681,7 @@ export function QuoteForm({
               markupPercent: values.markupPercent ?? 0,
               realPrice: values.realPrice ?? 0,
               quantity: values.quantity ?? 1,
+              itemsPerRun: values.itemsPerRun ?? 1,
             }}
             printer={
               selectedPrinter
@@ -683,6 +716,7 @@ export function QuoteForm({
         pending={pendingImport}
         filamentOptions={filamentOptions}
         onMappingChange={updateImportMapping}
+        onFilamentCreated={handleFilamentCreated}
         onConfirm={confirmImport}
         onCancel={() => setPendingImport(null)}
       />

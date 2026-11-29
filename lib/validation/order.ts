@@ -58,6 +58,7 @@ export const orderFormSchema = z.object({
   title: z.string().trim().min(1, "Informe um título para o pedido."),
   clientId: z.string().uuid().nullable().optional(),
   priority: z.enum(orderPriorityValues),
+  orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data do pedido."),
   dueDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
@@ -69,6 +70,17 @@ export const orderFormSchema = z.object({
 })
 
 export type OrderFormValues = z.infer<typeof orderFormSchema>
+
+/** Hoje (yyyy-mm-dd) no fuso de São Paulo. */
+export function todayInSaoPaulo() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date())
+}
+
+/** yyyy-mm-dd → dd/mm/aaaa */
+export function formatISODate(iso: string) {
+  const [y, m, d] = iso.split("-")
+  return `${d}/${m}/${y}`
+}
 
 /** #0042 */
 export function formatOrderNumber(n: number) {

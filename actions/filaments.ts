@@ -64,6 +64,29 @@ export async function createFilament(
   return null
 }
 
+export type FilamentInput = z.input<typeof filamentSchema>
+
+/**
+ * Cadastro rápido a partir de outra tela (ex.: importação do .3mf no
+ * projeto) — devolve a bobina criada para já ser vinculada.
+ */
+export async function createFilamentInline(
+  values: FilamentInput
+): Promise<{ error?: string; filament?: typeof filaments.$inferSelect }> {
+  await requireProfile()
+  const parsed = filamentSchema.safeParse(values)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." }
+  }
+  try {
+    const [filament] = await db.insert(filaments).values(parsed.data).returning()
+    revalidatePath("/filaments")
+    return { filament }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Erro ao salvar." }
+  }
+}
+
 export async function updateFilament(
   id: string,
   _prevState: FilamentActionState,

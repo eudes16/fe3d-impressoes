@@ -25,6 +25,7 @@ import {
 } from "@/lib/quote-financials"
 import {
   SOLD_ORDER_STATUSES,
+  formatISODate,
   formatOrderNumber,
   orderStatusLabels,
   orderStatusPalette,
@@ -55,6 +56,11 @@ function monthKey(d: Date) {
     month: "2-digit",
   }).formatToParts(d)
   return `${parts.find((p) => p.type === "year")!.value}-${parts.find((p) => p.type === "month")!.value}`
+}
+
+/** Dia (yyyy-mm-dd) no fuso de São Paulo. */
+function isoDay(d: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d)
 }
 
 /** Baldes de mês entre from/to (fuso de São Paulo), limitados aos últimos N para não estourar o gráfico. */
@@ -103,7 +109,11 @@ export default async function FinancePage({
 
   // O financeiro é por pedido: faturamento = soma dos projetos válidos do
   // pedido menos o desconto; custo = soma dos custos desses projetos.
-  const conditions: SQL[] = [gte(orders.createdAt, from), lte(orders.createdAt, to)]
+  // Filtra pela data do pedido (competência), que pode ser retroativa.
+  const conditions: SQL[] = [
+    gte(orders.orderDate, isoDay(from)),
+    lte(orders.orderDate, isoDay(to)),
+  ]
   if (statusParam === "all") {
     // sem filtro de status
   } else if (statusParam && (orderStatusValues as readonly string[]).includes(statusParam)) {
@@ -122,13 +132,13 @@ export default async function FinancePage({
         title: orders.title,
         status: orders.status,
         discount: orders.discount,
-        createdAt: orders.createdAt,
+        orderDate: orders.orderDate,
         clientName: clients.name,
       })
       .from(orders)
       .leftJoin(clients, eq(orders.clientId, clients.id))
       .where(where)
-      .orderBy(desc(orders.createdAt)),
+      .orderBy(desc(orders.orderDate), desc(orders.createdAt)),
     db.select({ id: clients.id, name: clients.name }).from(clients).orderBy(asc(clients.name)),
   ])
 
@@ -166,7 +176,7 @@ export default async function FinancePage({
   const { buckets, truncated } = monthBuckets(from, to)
   const byMonth = new Map<string, { revenue: number; cost: number; profit: number }>()
   for (const { row, fin } of results) {
-    const key = monthKey(row.createdAt)
+    const key = row.orderDate.slice(0, 7)
     const acc = byMonth.get(key) ?? { revenue: 0, cost: 0, profit: 0 }
     acc.revenue += fin.revenue
     acc.cost += fin.totalCost
@@ -336,7 +346,7 @@ export default async function FinancePage({
                     </Badge>
                   </Table.Cell>
                   <Table.Cell textAlign="end" color="fg.muted">
-                    {row.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}
+                    {formatISODate(row.orderDate)}
                   </Table.Cell>
                   <Table.Cell textAlign="end" fontWeight="semibold">
                     {formatBRL(fin.revenue)}

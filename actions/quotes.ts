@@ -13,6 +13,7 @@ import {
 import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
 import { formatOrderNumber } from "@/lib/validation/order"
 import { requireProfile } from "@/lib/current-user"
+import { copyProjectCover, removeProjectCover } from "@/lib/project-images-server"
 import { quoteFormSchema, quoteStatusLabels, type QuoteFormValues } from "@/lib/validation/quote"
 import { canTransition, type QuoteStatus } from "@/lib/quote-status"
 
@@ -38,7 +39,9 @@ function quoteColumns(data: QuoteFormValues) {
     markupPercent: data.markupPercent,
     realPrice: data.realPrice,
     quantity: data.quantity,
+    itemsPerRun: data.itemsPerRun,
     thumbnailUrl: data.thumbnailUrl || null,
+    coverImagePath: data.coverImagePath || null,
     modelName: data.modelName || null,
     source3mfFilename: data.source3mfFilename || null,
   }
@@ -73,10 +76,18 @@ export async function saveQuote(
     orderId = order.id
   }
 
+  let previousCover: string | null = null
   const id = await db.transaction(async (tx) => {
     let currentId = quoteId
 
     if (currentId) {
+      const [current] = await tx
+        .select({ coverImagePath: quotes.coverImagePath })
+        .from(quotes)
+        .where(eq(quotes.id, currentId))
+        .limit(1)
+      previousCover = current?.coverImagePath ?? null
+
       await tx
         .update(quotes)
         .set({ ...quoteColumns(data), updatedAt: new Date() })
@@ -118,6 +129,10 @@ export async function saveQuote(
     return currentId!
   })
 
+  if (previousCover && previousCover !== (data.coverImagePath || null)) {
+    await removeProjectCover(previousCover)
+  }
+
   revalidatePath("/projects")
   revalidatePath(`/projects/${id}`)
   revalidatePath("/orders", "layout")
@@ -126,7 +141,11 @@ export async function saveQuote(
 
 export async function deleteQuote(id: string) {
   await requireProfile()
-  await db.delete(quotes).where(eq(quotes.id, id))
+  const [deleted] = await db
+    .delete(quotes)
+    .where(eq(quotes.id, id))
+    .returning({ coverImagePath: quotes.coverImagePath })
+  await removeProjectCover(deleted?.coverImagePath)
   revalidatePath("/projects")
 }
 
@@ -168,7 +187,9 @@ export async function cloneQuote(id: string): Promise<QuoteActionResult> {
           markupPercent: quote.markupPercent,
           realPrice: quote.realPrice,
           quantity: quote.quantity,
+          itemsPerRun: quote.itemsPerRun,
           thumbnailUrl: quote.thumbnailUrl,
+          coverImagePath: await copyProjectCover(quote.coverImagePath),
           modelName: quote.modelName,
           source3mfFilename: quote.source3mfFilename,
           createdBy: profile.id,
@@ -201,6 +222,7 @@ export async function cloneQuote(id: string): Promise<QuoteActionResult> {
             label: i.label,
             printTimeH: i.printTimeH,
             weightG: i.weightG,
+            settings: i.settings,
           }))
         )
       }

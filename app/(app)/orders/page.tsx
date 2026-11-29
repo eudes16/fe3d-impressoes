@@ -42,7 +42,7 @@ const SORT_COLUMNS = {
   priority: orders.priority,
   total,
   dueDate: orders.dueDate,
-  createdAt: orders.createdAt,
+  createdAt: orders.orderDate,
 } satisfies Record<(typeof SORTS)[number], unknown>
 
 function todayISO() {
@@ -98,7 +98,7 @@ export default async function OrdersPage({
         status: orders.status,
         priority: orders.priority,
         dueDate: orders.dueDate,
-        createdAt: orders.createdAt,
+        orderDate: orders.orderDate,
         clientName: clients.name,
         total,
         quoteCount,
@@ -174,7 +174,7 @@ export default async function OrdersPage({
               <Table.ColumnHeader textAlign="end">Projetos</Table.ColumnHeader>
               <SortHeader list={list} sortKey="total" firstDir="desc">Total</SortHeader>
               <SortHeader list={list} sortKey="dueDate">Prazo</SortHeader>
-              <SortHeader list={list} sortKey="createdAt" firstDir="desc">Criado</SortHeader>
+              <SortHeader list={list} sortKey="createdAt" firstDir="desc">Data</SortHeader>
               <Table.ColumnHeader w="1" />
             </Table.Row>
           </Table.Header>
@@ -228,7 +228,7 @@ export default async function OrdersPage({
                       )}
                     </Table.Cell>
                     <Table.Cell color="fg.muted">
-                      {o.createdAt.toLocaleDateString("pt-BR", { timeZone: TZ })}
+                      {formatDate(o.orderDate)}
                     </Table.Cell>
                     <Table.Cell>
                       <OrderStatusMenu orderId={o.id} status={o.status} />

@@ -14,6 +14,8 @@ export type QuoteCostInput = {
   markupPercent: number
   realPrice: number
   quantity: number
+  /** Itens finais gerados por execução (divisor do custo). */
+  itemsPerRun: number
 }
 
 export type QuoteCostFilamentItem = { weightG: number; pricePerKg: number }
@@ -90,6 +92,11 @@ export type QuoteCostBreakdown = {
   suggestedPriceUnit: number
   realPriceUnit: number
   quantity: number
+  itemsPerRun: number
+  /** Custo (com falhas) de cada item: custo da execução ÷ itens. */
+  costPerItem: number
+  /** Itens totais: itens por execução × quantidade. */
+  totalItems: number
   totalCost: number
   totalSuggestedPrice: number
   totalRealPrice: number
@@ -122,12 +129,16 @@ export function computeQuoteCost(
     consumablesMisc
 
   const costWithFailures = subtotal * (1 + settings.failureRatePercent / 100)
-  const suggestedPriceUnit = costWithFailures * (input.markupPercent / 100)
+  // Custos acima são da execução inteira do projeto; preços são por item.
+  const itemsPerRun = Math.max(1, input.itemsPerRun || 1)
+  const costPerItem = costWithFailures / itemsPerRun
+  const suggestedPriceUnit = costPerItem * (input.markupPercent / 100)
   const realPriceUnit = input.realPrice
+  const totalItems = itemsPerRun * input.quantity
 
   const totalCost = costWithFailures * input.quantity
-  const totalSuggestedPrice = suggestedPriceUnit * input.quantity
-  const totalRealPrice = realPriceUnit * input.quantity
+  const totalSuggestedPrice = suggestedPriceUnit * totalItems
+  const totalRealPrice = realPriceUnit * totalItems
 
   const profit = totalRealPrice - totalCost
   const profitPercent = totalRealPrice > 0 ? (profit / totalRealPrice) * 100 : 0
@@ -145,6 +156,9 @@ export function computeQuoteCost(
     suggestedPriceUnit,
     realPriceUnit,
     quantity: input.quantity,
+    itemsPerRun,
+    costPerItem,
+    totalItems,
     totalCost,
     totalSuggestedPrice,
     totalRealPrice,

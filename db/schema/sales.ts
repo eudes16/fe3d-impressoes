@@ -8,9 +8,12 @@ import {
   timestamp,
   date,
   index,
+  jsonb,
 } from "drizzle-orm/pg-core"
+import { sql } from "drizzle-orm"
 import { profiles } from "./core"
 import { clients } from "./crm"
+import type { SliceSettings } from "../../lib/slice-settings"
 import { printers, filaments, consumables } from "./catalog"
 
 export const sales = pgSchema("sales")
@@ -59,6 +62,11 @@ export const orders = sales.table(
     }),
     status: orderStatusEnum("status").notNull().default("requested"),
     priority: orderPriorityEnum("priority").notNull().default("medium"),
+    // Data de competência do pedido (pode ser retroativa) — define o mês no
+    // financeiro e no painel. created_at continua sendo o registro real.
+    orderDate: date("order_date", { mode: "string" })
+      .notNull()
+      .default(sql`(now() at time zone 'America/Sao_Paulo')::date`),
     // Prazo combinado com o cliente.
     dueDate: date("due_date", { mode: "string" }),
     // Desconto em R$ sobre a soma dos orçamentos.
@@ -80,6 +88,7 @@ export const orders = sales.table(
   (t) => [
     index("orders_status_idx").on(t.status),
     index("orders_created_at_idx").on(t.createdAt),
+    index("orders_order_date_idx").on(t.orderDate),
   ]
 )
 
@@ -127,7 +136,12 @@ export const quotes = sales.table("quotes", {
     .notNull()
     .default(100),
   realPrice: numeric("real_price", { mode: "number" }).notNull().default(0),
+  // Quantas vezes o projeto inteiro é executado.
   quantity: integer("quantity").notNull().default(1),
+  // Itens finais que UMA execução do projeto gera (ex.: bandeja com 11
+  // bonecos = 11; peça multiparte em 10 bandejas = 1). Divide o custo e
+  // multiplica o preço unitário — ver lib/quote-costs.
+  itemsPerRun: integer("items_per_run").notNull().default(1),
   status: quoteStatusEnum("status").notNull().default("draft"),
   // Legado: motivo de quando o orçamento podia ser "rejeitado". Não é mais
   // preenchido; fica só para não perder o histórico.
@@ -139,7 +153,11 @@ export const quotes = sales.table("quotes", {
   // serve de base para clonar orçamentos reais (ver actions/quotes.cloneQuote).
   isTemplate: boolean("is_template").notNull().default(false),
 
+  // Miniatura embutida no arquivo do fatiador (data URL).
   thumbnailUrl: text("thumbnail_url"),
+  // Capa enviada pelo usuário (caminho no bucket "projects"); tem prioridade
+  // sobre a miniatura do fatiador — ver lib/project-images.projectImageUrl.
+  coverImagePath: text("cover_image_path"),
   modelName: text("model_name"),
   source3mfFilename: text("source_3mf_filename"),
 
@@ -188,6 +206,8 @@ export const quotePlateItems = sales.table("quote_plate_items", {
   label: text("label").notNull(),
   printTimeH: numeric("print_time_h", { mode: "number" }).notNull().default(0),
   weightG: numeric("weight_g", { mode: "number" }).notNull().default(0),
+  // Configurações do fatiador lidas na importação (ver lib/slice-settings).
+  settings: jsonb("settings").$type<SliceSettings>(),
 })
 
 // Ledger de toda baixa/ajuste de estoque (filamento ou consumível).
