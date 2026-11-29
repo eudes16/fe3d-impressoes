@@ -17,6 +17,7 @@ import {
   type OrderFormValues,
   type OrderStatus,
 } from "@/lib/validation/order"
+import { runsForUnits } from "@/lib/validation/quote"
 
 export type OrderActionResult = { error?: string; id?: string; warnings?: string[] }
 
@@ -111,10 +112,44 @@ async function lockEditableOrder(
   return order
 }
 
-/** Vincula projetos livres (sem pedido, não-modelo, não arquivados) ao pedido. */
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/**
+ * Define as unidades do projeto no pedido e ajusta a quantidade (execuções)
+ * para produzi-las. Unidades que fecham execuções inteiras voltam a nulo
+ * (itens × quantidade já dá o mesmo número).
+ */
+async function applyOrderUnits(tx: Tx, orderId: string, quoteId: string, units: number | null) {
+  const [quote] = await tx
+    .select({ itemsPerRun: quotes.itemsPerRun, quantity: quotes.quantity })
+    .from(quotes)
+    .where(and(eq(quotes.id, quoteId), eq(quotes.orderId, orderId)))
+    .limit(1)
+  if (!quote) throw new Error("Projeto não está neste pedido.")
+  if (units === null) {
+    await tx.update(quotes).set({ orderUnits: null, updatedAt: new Date() }).where(eq(quotes.id, quoteId))
+    return
+  }
+  if (!Number.isInteger(units) || units < 1) throw new Error("Informe ao menos 1 unidade.")
+  const runs = runsForUnits(units, quote.itemsPerRun)
+  await tx
+    .update(quotes)
+    .set({
+      quantity: runs,
+      orderUnits: units === runs * quote.itemsPerRun ? null : units,
+      updatedAt: new Date(),
+    })
+    .where(eq(quotes.id, quoteId))
+}
+
+/**
+ * Vincula projetos livres (sem pedido, não-modelo, não arquivados) ao pedido.
+ * `units`: unidades de cada projeto no pedido (projetos que geram vários itens).
+ */
 export async function linkQuotesToOrder(
   orderId: string,
-  quoteIds: string[]
+  quoteIds: string[],
+  units: Record<string, number> = {}
 ): Promise<OrderActionResult> {
   await requireProfile()
   if (quoteIds.length === 0) return { error: "Selecione ao menos um projeto." }
@@ -140,6 +175,9 @@ export async function linkQuotesToOrder(
           .update(quotes)
           .set({ clientId: order.clientId })
           .where(and(inArray(quotes.id, quoteIds), eq(quotes.orderId, orderId), isNull(quotes.clientId)))
+      }
+      for (const { id } of rows) {
+        if (units[id] !== undefined) await applyOrderUnits(tx, orderId, id, units[id])
       }
       return rows.length
     })
@@ -168,7 +206,7 @@ export async function unlinkQuoteFromOrder(
       await lockEditableOrder(tx, orderId)
       await tx
         .update(quotes)
-        .set({ orderId: null, updatedAt: new Date() })
+        .set({ orderId: null, orderUnits: null, updatedAt: new Date() })
         .where(and(eq(quotes.id, quoteId), eq(quotes.orderId, orderId)))
     })
     revalidateOrder(orderId)
@@ -177,6 +215,27 @@ export async function unlinkQuoteFromOrder(
     return { id: orderId }
   } catch (err) {
     return { error: errorMessage(err, "Erro ao desvincular o projeto.") }
+  }
+}
+
+/** Altera as unidades de um projeto já vinculado (null = itens × quantidade). */
+export async function setQuoteOrderUnits(
+  orderId: string,
+  quoteId: string,
+  units: number | null
+): Promise<OrderActionResult> {
+  await requireProfile()
+  try {
+    await db.transaction(async (tx) => {
+      await lockEditableOrder(tx, orderId)
+      await applyOrderUnits(tx, orderId, quoteId, units)
+    })
+    revalidateOrder(orderId)
+    revalidatePath("/projects")
+    revalidatePath(`/projects/${quoteId}`)
+    return { id: orderId }
+  } catch (err) {
+    return { error: errorMessage(err, "Erro ao alterar as unidades.") }
   }
 }
 

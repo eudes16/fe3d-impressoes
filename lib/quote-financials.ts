@@ -15,7 +15,7 @@ import { computeQuoteCost } from "@/lib/quote-costs"
 
 type QuoteRow = typeof quotes.$inferSelect
 
-/** Valores do projeto já multiplicados pela quantidade. */
+/** Valores do projeto já multiplicados pelas execuções cobradas (ver quote-costs.runsCharged). */
 export type QuoteFinancials = {
   filament: number
   electricity: number
@@ -117,7 +117,7 @@ export async function computeQuotesFinancials(
       filamentsByQuote.get(row.id) ?? [],
       consumablesByQuote.get(row.id) ?? []
     )
-    const qty = row.quantity
+    const qty = b.runsCharged
     result.set(row.id, {
       filament: b.filament * qty,
       electricity: b.electricity * qty,

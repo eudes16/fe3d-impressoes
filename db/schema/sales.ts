@@ -142,6 +142,9 @@ export const quotes = sales.table("quotes", {
   // bonecos = 11; peça multiparte em 10 bandejas = 1). Divide o custo e
   // multiplica o preço unitário — ver lib/quote-costs.
   itemsPerRun: integer("items_per_run").notNull().default(1),
+  // Unidades que compõem o pedido, quando não são itens × quantidade (ex.:
+  // bandeja de 11, pedido de 5). Nulo = itens × quantidade.
+  orderUnits: integer("order_units"),
   status: quoteStatusEnum("status").notNull().default("draft"),
   // Legado: motivo de quando o orçamento podia ser "rejeitado". Não é mais
   // preenchido; fica só para não perder o histórico.

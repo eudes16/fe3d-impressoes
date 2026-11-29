@@ -161,9 +161,13 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
             <Text style={s.rowValue}>{money(currency, cost.realPriceUnit)}</Text>
           </View>
           <View style={s.row}>
-            <Text style={s.rowLabel}>Itens produzidos × quantidade</Text>
+            <Text style={s.rowLabel}>
+              {cost.hasOrderUnits ? "Unidades no pedido" : "Itens produzidos × quantidade"}
+            </Text>
             <Text style={s.rowValue}>
-              {cost.itemsPerRun} × {cost.quantity} = {cost.totalItems} itens
+              {cost.hasOrderUnits
+                ? `${cost.totalItems} itens (${cost.quantity} execução(ões) de ${cost.itemsPerRun})`
+                : `${cost.itemsPerRun} × ${cost.quantity} = ${cost.totalItems} itens`}
             </Text>
           </View>
           <View style={s.row}>

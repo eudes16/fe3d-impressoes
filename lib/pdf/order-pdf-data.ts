@@ -3,6 +3,7 @@ import "server-only"
 import { and, asc, eq, ne } from "drizzle-orm"
 import { db } from "@/db"
 import { clients, orders, quotes, settings } from "@/db/schema"
+import { quoteUnits } from "@/lib/validation/quote"
 import { projectImageUrl } from "@/lib/project-images"
 
 export type OrderPdfItem = {
@@ -44,9 +45,9 @@ export async function loadOrderPdfData(orderId: string): Promise<OrderPdfData | 
     description: q.description,
     thumbnailUrl: projectImageUrl(q),
     // Para o cliente, quantidade = itens finais entregues.
-    quantity: q.quantity * q.itemsPerRun,
+    quantity: quoteUnits(q),
     unitPrice: q.realPrice,
-    total: q.realPrice * q.quantity * q.itemsPerRun,
+    total: q.realPrice * quoteUnits(q),
   }))
   const subtotal = items.reduce((sum, i) => sum + i.total, 0)
 

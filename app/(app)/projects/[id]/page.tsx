@@ -153,6 +153,7 @@ export default async function QuoteDetailPage({
         filamentOptions={filamentRows}
         consumableOptions={consumableRows}
         teamOptions={teamRows}
+        orderUnits={quote.orderUnits}
         settingsRow={
           settingsRows[0] ?? {
             id: "",

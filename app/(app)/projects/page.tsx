@@ -8,7 +8,9 @@ import {
   quoteStatusLabels,
   quoteStatusPalette,
   quoteStatusValues,
+  quoteUnits,
 } from "@/lib/validation/quote"
+import { quoteUnitsSql } from "@/lib/order-sql"
 import { DataCard } from "@/components/chakra/data-card"
 import { formatBRL } from "@/lib/format"
 import { isUuid, likePattern, parseList, type SearchParams } from "@/lib/list-params"
@@ -21,7 +23,7 @@ import { ensurePageInRange } from "@/components/list/ensure-page"
 const SORTS = ["description", "client", "status", "total", "createdAt"] as const
 const DEFAULTS = { sort: "createdAt", dir: "desc" } as const
 
-const total = sql`${quotes.realPrice} * ${quotes.quantity} * ${quotes.itemsPerRun}`
+const total = sql`${quotes.realPrice} * ${quoteUnitsSql}`
 const SORT_COLUMNS = {
   description: quotes.description,
   client: clients.name,
@@ -72,6 +74,7 @@ export default async function QuotesPage({
         realPrice: quotes.realPrice,
         quantity: quotes.quantity,
         itemsPerRun: quotes.itemsPerRun,
+        orderUnits: quotes.orderUnits,
         createdAt: quotes.createdAt,
         clientName: clients.name,
       })
@@ -168,7 +171,7 @@ export default async function QuotesPage({
                       ) : null}
                     </HStack>
                   </Table.Cell>
-                  <Table.Cell fontWeight="semibold">{formatBRL(q.realPrice * q.quantity * q.itemsPerRun)}</Table.Cell>
+                  <Table.Cell fontWeight="semibold">{formatBRL(q.realPrice * quoteUnits(q))}</Table.Cell>
                   <Table.Cell color="fg.muted">
                     {q.createdAt.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                   </Table.Cell>

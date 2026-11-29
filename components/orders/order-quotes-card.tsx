@@ -22,7 +22,7 @@ import {
 } from "@chakra-ui/react"
 import { Link2, Plus, Search, Unlink } from "lucide-react"
 
-import { linkQuotesToOrder, unlinkQuoteFromOrder } from "@/actions/orders"
+import { linkQuotesToOrder, setQuoteOrderUnits, unlinkQuoteFromOrder } from "@/actions/orders"
 import { toast } from "@/components/chakra/toaster"
 import { DataCard } from "@/components/chakra/data-card"
 import { formatBRL } from "@/lib/format"
@@ -34,7 +34,11 @@ export type OrderQuoteRow = {
   id: string
   description: string
   status: QuoteStatus
-  quantity: number
+  /** Unidades que compõem o pedido. */
+  units: number
+  itemsPerRun: number
+  /** Execuções (impressões do projeto inteiro). */
+  runs: number
   revenue: number
   cost: number
   profit: number
@@ -47,7 +51,82 @@ export type AvailableQuote = {
   status: QuoteStatus
   clientName: string | null
   total: number
+  unitPrice: number
+  itemsPerRun: number
+  /** Itens × quantidade do projeto. */
+  defaultUnits: number
   sameClient: boolean
+}
+
+/** "1 execução de 11 · sobram 6" para projetos que geram vários itens. */
+function runsHint(units: number, itemsPerRun: number) {
+  if (itemsPerRun <= 1 || !(units > 0)) return null
+  const runs = Math.ceil(units / itemsPerRun)
+  const spare = runs * itemsPerRun - units
+  const label = `${runs} ${runs > 1 ? "execuções" : "execução"} de ${itemsPerRun}`
+  return spare > 0 ? `${label} · ${spare > 1 ? "sobram" : "sobra"} ${spare}` : label
+}
+
+/** Unidades do projeto no pedido, salvas ao sair do campo ou com Enter. */
+function UnitsInput({ orderId, row }: { orderId: string; row: OrderQuoteRow }) {
+  const router = useRouter()
+  const [value, setValue] = useState(String(row.units))
+  const [saved, setSaved] = useState(row.units)
+  const [pending, startTransition] = useTransition()
+  // Sincroniza quando o servidor devolve outro valor (após o refresh).
+  if (saved !== row.units) {
+    setSaved(row.units)
+    setValue(String(row.units))
+  }
+
+  function commit() {
+    const n = Number(value)
+    if (n === row.units) return
+    if (!Number.isInteger(n) || n < 1) {
+      toast.error("Informe ao menos 1 unidade.")
+      setValue(String(row.units))
+      return
+    }
+    startTransition(async () => {
+      const result = await setQuoteOrderUnits(orderId, row.id, n)
+      if (result.error) {
+        toast.error(result.error)
+        setValue(String(row.units))
+        return
+      }
+      router.refresh()
+    })
+  }
+
+  const hint = runsHint(Number(value), row.itemsPerRun)
+  return (
+    <Stack gap="0.5" align="end">
+      <Input
+        size="xs"
+        w="20"
+        textAlign="end"
+        type="number"
+        min={1}
+        step={1}
+        value={value}
+        disabled={pending}
+        aria-label="Unidades no pedido"
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault()
+            e.currentTarget.blur()
+          }
+        }}
+      />
+      {hint ? (
+        <Text textStyle="xs" color="fg.muted" whiteSpace="nowrap">
+          {hint}
+        </Text>
+      ) : null}
+    </Stack>
+  )
 }
 
 function LinkQuotesDialog({
@@ -61,6 +140,7 @@ function LinkQuotesDialog({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [units, setUnits] = useState<Record<string, number>>({})
   const [pending, startTransition] = useTransition()
 
   const filtered = useMemo(() => {
@@ -84,7 +164,17 @@ function LinkQuotesDialog({
 
   function submit() {
     startTransition(async () => {
-      const result = await linkQuotesToOrder(orderId, [...selected])
+      const chosen = [...selected]
+      const edited = chosen.filter((id) => units[id] !== undefined)
+      if (edited.some((id) => !Number.isInteger(units[id]) || units[id] < 1)) {
+        toast.error("Informe ao menos 1 unidade em cada projeto.")
+        return
+      }
+      const result = await linkQuotesToOrder(
+        orderId,
+        chosen,
+        Object.fromEntries(edited.map((id) => [id, units[id]]))
+      )
       if (result.error) {
         toast.error(result.error)
         return
@@ -92,6 +182,7 @@ function LinkQuotesDialog({
       result.warnings?.forEach((w) => toast.warning(w))
       toast.success(`${selected.size} projeto(s) vinculado(s).`)
       setSelected(new Set())
+      setUnits({})
       setQuery("")
       setOpen(false)
       router.refresh()
@@ -142,15 +233,16 @@ function LinkQuotesDialog({
                   </Text>
                 ) : (
                   <Stack gap="1">
-                    {filtered.map((q) => (
+                    {filtered.map((q) => {
+                      const on = selected.has(q.id)
+                      const u = units[q.id] ?? q.defaultUnits
+                      return (
+                      <Box key={q.id} rounded="l2" _hover={{ bg: "bg.muted" }}>
                       <Checkbox.Root
-                        key={q.id}
-                        checked={selected.has(q.id)}
+                        checked={on}
                         onCheckedChange={(e) => toggle(q.id, !!e.checked)}
                         px="3"
                         py="2"
-                        rounded="l2"
-                        _hover={{ bg: "bg.muted" }}
                         w="full"
                       >
                         <Checkbox.HiddenInput />
@@ -164,18 +256,40 @@ function LinkQuotesDialog({
                               <Text textStyle="xs" color="fg.muted">
                                 {q.clientName ?? "Sem cliente"}
                                 {q.sameClient ? " · mesmo cliente" : ""}
+                                {q.itemsPerRun > 1 ? ` · gera ${q.itemsPerRun} por execução` : ""}
                               </Text>
                             </Box>
                             <Badge colorPalette={quoteStatusPalette[q.status]} variant="subtle">
                               {quoteStatusLabels[q.status]}
                             </Badge>
                             <Text fontWeight="semibold" flexShrink="0">
-                              {formatBRL(q.total)}
+                              {formatBRL(on && u > 0 ? q.unitPrice * u : q.total)}
                             </Text>
                           </HStack>
                         </Checkbox.Label>
                       </Checkbox.Root>
-                    ))}
+                      {on ? (
+                        <HStack gap="2" ps="10" pe="3" pb="2" textStyle="sm" wrap="wrap">
+                          <Text color="fg.muted">Unidades no pedido</Text>
+                          <Input
+                            size="xs"
+                            w="20"
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={Number.isFinite(u) ? u : ""}
+                            onChange={(e) =>
+                              setUnits((prev) => ({ ...prev, [q.id]: e.target.valueAsNumber }))
+                            }
+                          />
+                          <Text textStyle="xs" color="fg.muted">
+                            {runsHint(u, q.itemsPerRun)}
+                          </Text>
+                        </HStack>
+                      ) : null}
+                      </Box>
+                      )
+                    })}
                   </Stack>
                 )}
               </Stack>
@@ -281,7 +395,7 @@ export function OrderQuotesCard({
             <Table.Row bg="transparent">
               <Table.ColumnHeader>Descrição</Table.ColumnHeader>
               <Table.ColumnHeader>Status</Table.ColumnHeader>
-              <Table.ColumnHeader textAlign="end">Qtd.</Table.ColumnHeader>
+              <Table.ColumnHeader textAlign="end">Unidades</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">Preço</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">Custo</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">Lucro</Table.ColumnHeader>
@@ -301,7 +415,20 @@ export function OrderQuotesCard({
                     {quoteStatusLabels[r.status]}
                   </Badge>
                 </Table.Cell>
-                <Table.Cell textAlign="end">{r.quantity}</Table.Cell>
+                <Table.Cell textAlign="end">
+                  {editable ? (
+                    <UnitsInput orderId={orderId} row={r} />
+                  ) : (
+                    <Stack gap="0" align="end">
+                      <Text>{r.units}</Text>
+                      {runsHint(r.units, r.itemsPerRun) ? (
+                        <Text textStyle="xs" color="fg.muted" whiteSpace="nowrap">
+                          {runsHint(r.units, r.itemsPerRun)}
+                        </Text>
+                      ) : null}
+                    </Stack>
+                  )}
+                </Table.Cell>
                 <Table.Cell textAlign="end" fontWeight="semibold">
                   {formatBRL(r.revenue)}
                 </Table.Cell>

@@ -27,6 +27,7 @@ import {
   type OrderQuoteRow,
 } from "@/components/orders/order-quotes-card"
 import { QUOTE_EDITABLE_STATUSES } from "@/lib/order-status"
+import { quoteUnits } from "@/lib/validation/quote"
 import {
   computeQuotesFinancials,
   orderFinancials,
@@ -113,7 +114,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       id: q.id,
       description: q.description,
       status: q.status,
-      quantity: q.quantity * q.itemsPerRun,
+      units: quoteUnits(q),
+      itemsPerRun: q.itemsPerRun,
+      runs: q.quantity,
       revenue: f.revenue,
       cost: f.totalCost,
       profit: f.profit,
@@ -128,6 +131,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       status: q.status,
       clientName: q.clientName,
       total: q.realPrice * q.quantity * q.itemsPerRun,
+      unitPrice: q.realPrice,
+      itemsPerRun: q.itemsPerRun,
+      defaultUnits: q.quantity * q.itemsPerRun,
       sameClient: !!order.clientId && q.clientId === order.clientId,
     }))
     .sort((a, b) => Number(b.sameClient) - Number(a.sameClient))
