@@ -29,6 +29,7 @@ import {
   useModelWorker,
   type SvgSource,
 } from "@/components/utilities/model-tool-ui"
+import { DraftBanner, mergeParams, svgFromDraft, svgToDraft, useToolDraft, type SvgDraft } from "@/components/utilities/tool-draft"
 import type { MeshData } from "@/lib/cookie-cutter/build"
 import {
   DEFAULT_KEYCHAIN_PARAMS,
@@ -79,6 +80,34 @@ type IconMode = "none" | "emoji" | "svg"
 type IconSlot = { mode: IconMode; emoji: string; svg: SvgSource | null }
 const EMPTY_SLOT: IconSlot = { mode: "none", emoji: "❤️", svg: null }
 
+type SlotDraft = { mode: IconMode; emoji: string; svg: SvgDraft }
+type KeychainDraft = {
+  name: string
+  family: string
+  weight: number
+  italic: boolean
+  spacing: number
+  startIcon: SlotDraft
+  endIcon: SlotDraft
+  colors: [string, string, string]
+  params: KeychainParams
+}
+
+const slotToDraft = (slot: IconSlot): SlotDraft => ({ ...slot, svg: svgToDraft(slot.svg) })
+
+function slotFromDraft(saved: SlotDraft | undefined): IconSlot {
+  if (!saved) return EMPTY_SLOT
+  const svg = svgFromDraft(saved.svg)
+  const mode: IconMode = ["none", "emoji", "svg"].includes(saved.mode) ? saved.mode : "none"
+  return {
+    mode: mode === "svg" && !svg ? "none" : mode,
+    emoji: typeof saved.emoji === "string" ? saved.emoji : EMPTY_SLOT.emoji,
+    svg,
+  }
+}
+
+const isColor = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)
+
 function slotShape(slot: IconSlot): KeychainShape | null {
   if (slot.mode === "svg" && slot.svg) return { kind: "drawing", drawing: slot.svg.drawing }
   if (slot.mode === "emoji") {
@@ -92,10 +121,18 @@ function IconSlotEditor({
   title,
   slot,
   onChange,
+  scale,
+  onScale,
+  gap,
+  onGap,
 }: {
   title: string
   slot: IconSlot
   onChange: (slot: IconSlot) => void
+  scale: number
+  onScale: (scale: number) => void
+  gap: number
+  onGap: (gap: number) => void
 }) {
   return (
     <Stack gap="3">
@@ -157,6 +194,29 @@ function IconSlotEditor({
           source={slot.svg}
           onChange={(svg) => onChange({ ...slot, svg })}
           emptyHint="Ícone, logo ou silhueta em SVG."
+        />
+      ) : null}
+      {slot.mode !== "none" ? (
+        <ParamSlider
+          label="Tamanho"
+          value={scale}
+          min={20}
+          max={250}
+          step={5}
+          unit="%"
+          hint="Altura do ícone em relação à altura das letras."
+          onChange={onScale}
+        />
+      ) : null}
+      {slot.mode !== "none" ? (
+        <ParamSlider
+          label="Espaço até o texto"
+          value={gap}
+          min={-5}
+          max={10}
+          step={0.1}
+          hint="Negativo sobrepõe o ícone às letras."
+          onChange={onGap}
         />
       ) : null}
     </Stack>
@@ -222,6 +282,43 @@ export function KeychainTool() {
 
   const set = <K extends keyof KeychainParams>(key: K, value: KeychainParams[K]) =>
     setParams((prev) => ({ ...prev, [key]: value }))
+
+  const draft = useToolDraft<KeychainDraft>({
+    key: "chaveiro-nome",
+    draft: {
+      name,
+      family,
+      weight,
+      italic,
+      spacing,
+      startIcon: slotToDraft(startIcon),
+      endIcon: slotToDraft(endIcon),
+      colors,
+      params,
+    },
+    onRestore: (d) => {
+      if (typeof d.name === "string") setName(d.name.slice(0, 40))
+      if (typeof d.family === "string") setFamily(d.family)
+      if (WEIGHTS.some((w) => w.value === d.weight)) setWeight(d.weight)
+      setItalic(!!d.italic)
+      if (typeof d.spacing === "number") setSpacing(d.spacing)
+      setStartIcon(slotFromDraft(d.startIcon))
+      setEndIcon(slotFromDraft(d.endIcon))
+      if (Array.isArray(d.colors) && d.colors.length === 3 && d.colors.every(isColor)) setColors(d.colors)
+      // Rascunhos antigos tinham um só tamanho e um só espaço para os dois ícones.
+      const old = (d.params ?? {}) as { iconScale?: unknown; iconGap?: unknown }
+      const fallback = {
+        ...(typeof old.iconScale === "number" ? { startIconScale: old.iconScale, endIconScale: old.iconScale } : {}),
+        ...(typeof old.iconGap === "number" ? { startIconGap: old.iconGap, endIconGap: old.iconGap } : {}),
+      }
+      setParams(mergeParams(DEFAULT_KEYCHAIN_PARAMS, { ...fallback, ...d.params }))
+    },
+    compact: (d) => ({
+      ...d,
+      startIcon: { ...d.startIcon, svg: null, mode: d.startIcon.mode === "svg" ? "none" : d.startIcon.mode },
+      endIcon: { ...d.endIcon, svg: null, mode: d.endIcon.mode === "svg" ? "none" : d.endIcon.mode },
+    }),
+  })
 
   useEffect(() => {
     // Checagem no navegador (mede o texto com a fonte); evita sinal falso no SSR.
@@ -328,6 +425,11 @@ export function KeychainTool() {
 
   return (
     <SimpleGrid columns={{ base: 1, lg: 5 }} gap="6" alignItems="start">
+      {draft.pending ? (
+        <Box gridColumn={{ lg: "span 5" }}>
+          <DraftBanner draft={draft} />
+        </Box>
+      ) : null}
       <Card.Root gridColumn={{ lg: "span 2" }}>
         <Card.Header>
           <Card.Title>Nome e ajustes</Card.Title>
@@ -408,23 +510,24 @@ export function KeychainTool() {
             </ParamSection>
 
             <ParamSection title="Ícones">
-              <IconSlotEditor title="No início" slot={startIcon} onChange={setStartIcon} />
-              <IconSlotEditor title="No fim" slot={endIcon} onChange={setEndIcon} />
-              {startIcon.mode !== "none" || endIcon.mode !== "none" ? (
-                <>
-                  <ParamSlider
-                    label="Tamanho dos ícones"
-                    value={params.iconScale}
-                    min={40}
-                    max={160}
-                    step={5}
-                    unit="%"
-                    hint="Em relação à altura das letras."
-                    onChange={(v) => set("iconScale", v)}
-                  />
-                  <ParamSlider label="Espaço até o texto" value={params.iconGap} min={-3} max={8} step={0.1} onChange={(v) => set("iconGap", v)} />
-                </>
-              ) : null}
+              <IconSlotEditor
+                title="No início"
+                slot={startIcon}
+                onChange={setStartIcon}
+                scale={params.startIconScale}
+                onScale={(v) => set("startIconScale", v)}
+                gap={params.startIconGap}
+                onGap={(v) => set("startIconGap", v)}
+              />
+              <IconSlotEditor
+                title="No fim"
+                slot={endIcon}
+                onChange={setEndIcon}
+                scale={params.endIconScale}
+                onScale={(v) => set("endIconScale", v)}
+                gap={params.endIconGap}
+                onGap={(v) => set("endIconGap", v)}
+              />
             </ParamSection>
 
             <ParamSection title="Base">

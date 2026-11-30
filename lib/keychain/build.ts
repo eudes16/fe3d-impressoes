@@ -24,10 +24,14 @@ export type KeychainInput = {
 export type KeychainParams = {
   /** Altura das letras (mm, do ponto mais alto ao mais baixo). */
   textHeight: number
-  /** Ícone em relação à altura do texto (%). */
-  iconScale: number
-  /** Espaço entre ícone e texto (mm). */
-  iconGap: number
+  /** Ícone do início em relação à altura do texto (%). */
+  startIconScale: number
+  /** Ícone do fim em relação à altura do texto (%). */
+  endIconScale: number
+  /** Espaço entre o ícone do início e o texto (mm). */
+  startIconGap: number
+  /** Espaço entre o texto e o ícone do fim (mm). */
+  endIconGap: number
 
   /** Quanto a base passa das letras (mm). */
   border: number
@@ -51,8 +55,10 @@ export type KeychainParams = {
 
 export const DEFAULT_KEYCHAIN_PARAMS: KeychainParams = {
   textHeight: 14,
-  iconScale: 100,
-  iconGap: 1.5,
+  startIconScale: 100,
+  endIconScale: 100,
+  startIconGap: 1.5,
+  endIconGap: 1.5,
   border: 3,
   smooth: 1.5,
   baseThickness: 3,
@@ -112,27 +118,34 @@ export function buildKeychain(
 
   return withPool((k) => {
     // 1. Elementos lado a lado: [ícone] texto [ícone], centrados na vertical.
-    const iconH = (p.textHeight * p.iconScale) / 100
     let x = 0
     let text: CrossSection | null = null
     const icons: CrossSection[] = []
 
-    const place = (cs: CrossSection | null, h: number) => {
+    // `gap` é o espaço antes do elemento; só vale se já houver algo à esquerda.
+    let placedAny = false
+    const place = (cs: CrossSection | null, h: number, gap: number) => {
       if (!cs) return null
       const fitted = fitHeight(cs, h, k)
       const b = fitted.bounds()
+      if (placedAny) x += gap
       const placed = k(fitted.translate([x, 0]))
-      x += b.max[0] - b.min[0] + p.iconGap
+      x += b.max[0] - b.min[0]
+      placedAny = true
       return placed
     }
 
-    const start = input.startIcon ? place(shapeSection(wasm, input.startIcon, k), iconH) : null
+    const start = input.startIcon
+      ? place(shapeSection(wasm, input.startIcon, k), (p.textHeight * p.startIconScale) / 100, 0)
+      : null
     if (start) icons.push(start)
     if (input.text) {
-      text = place(shapeSection(wasm, input.text, k), p.textHeight)
+      text = place(shapeSection(wasm, input.text, k), p.textHeight, p.startIconGap)
       if (!text) warnings.push("O texto não gerou nenhuma forma — a fonte está instalada?")
     }
-    const end = input.endIcon ? place(shapeSection(wasm, input.endIcon, k), iconH) : null
+    const end = input.endIcon
+      ? place(shapeSection(wasm, input.endIcon, k), (p.textHeight * p.endIconScale) / 100, p.endIconGap)
+      : null
     if (end) icons.push(end)
 
     const tops = [text, ...icons].filter((c): c is CrossSection => !!c)
