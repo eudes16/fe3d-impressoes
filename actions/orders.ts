@@ -293,12 +293,25 @@ export async function changeOrderStatus(
         )
       }
 
-      const items = await tx
-        .select({ item: orderItems, quote: quotes })
+      // Trava só os itens. Não dá para usar FOR UPDATE OF com o join: o
+      // Postgres não aceita nome de tabela com schema ("sales"."order_items")
+      // nessa cláusula, então os projetos vêm numa consulta à parte.
+      const lockedItems = await tx
+        .select()
         .from(orderItems)
-        .leftJoin(quotes, eq(orderItems.quoteId, quotes.id))
         .where(eq(orderItems.orderId, orderId))
-        .for("update", { of: orderItems })
+        .for("update")
+      const quoteIds = [
+        ...new Set(lockedItems.map((i) => i.quoteId).filter((id): id is string => !!id)),
+      ]
+      const projectRows = quoteIds.length
+        ? await tx.select().from(quotes).where(inArray(quotes.id, quoteIds))
+        : []
+      const projectById = new Map(projectRows.map((q) => [q.id, q]))
+      const items = lockedItems.map((item) => ({
+        item,
+        quote: item.quoteId ? (projectById.get(item.quoteId) ?? null) : null,
+      }))
 
       const warnings: string[] = []
 
