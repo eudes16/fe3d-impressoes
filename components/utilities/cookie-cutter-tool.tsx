@@ -16,6 +16,7 @@ import {
   useModelWorker,
   type SvgSource,
 } from "@/components/utilities/model-tool-ui"
+import { DraftBanner, mergeParams, svgFromDraft, svgToDraft, useToolDraft, type SvgDraft } from "@/components/utilities/tool-draft"
 import { DEFAULT_CUTTER_PARAMS, type CutterParams, type CutterResult } from "@/lib/cookie-cutter/build"
 import { sampleDrawing } from "@/lib/cookie-cutter/drawing"
 import { meshToStl } from "@/lib/cookie-cutter/stl"
@@ -28,6 +29,16 @@ const CookieCutterViewer = dynamic(
 export function CookieCutterTool() {
   const [source, setSource] = useState<SvgSource | null>(null)
   const [params, setParams] = useState<CutterParams>(DEFAULT_CUTTER_PARAMS)
+
+  const draft = useToolDraft<{ source: SvgDraft; params: CutterParams }>({
+    key: "cortador-biscoito",
+    draft: { source: svgToDraft(source), params },
+    onRestore: (d) => {
+      setSource(svgFromDraft(d.source))
+      setParams(mergeParams(DEFAULT_CUTTER_PARAMS, d.params))
+    },
+    compact: (d) => ({ ...d, source: null }),
+  })
 
   const sample = useMemo(() => sampleDrawing(), [])
   const drawing = source?.drawing ?? sample
@@ -52,6 +63,11 @@ export function CookieCutterTool() {
 
   return (
     <SimpleGrid columns={{ base: 1, lg: 5 }} gap="6" alignItems="start">
+      {draft.pending ? (
+        <Box gridColumn={{ lg: "span 5" }}>
+          <DraftBanner draft={draft} />
+        </Box>
+      ) : null}
       <Card.Root gridColumn={{ lg: "span 2" }}>
         <Card.Header>
           <Card.Title>Desenho e ajustes</Card.Title>

@@ -15,6 +15,7 @@ import {
   useModelWorker,
   type SvgSource,
 } from "@/components/utilities/model-tool-ui"
+import { DraftBanner, mergeParams, svgFromDraft, svgToDraft, useToolDraft, type SvgDraft } from "@/components/utilities/tool-draft"
 import { sampleStampDrawing } from "@/lib/cookie-cutter/drawing"
 import { meshToStl } from "@/lib/cookie-cutter/stl"
 import {
@@ -36,6 +37,18 @@ export function StampTool() {
   const [source, setSource] = useState<SvgSource | null>(null)
   const [params, setParams] = useState<StampParams>(DEFAULT_STAMP_PARAMS)
 
+  const draft = useToolDraft<{ source: SvgDraft; params: StampParams }>({
+    key: "carimbo-docinho",
+    draft: { source: svgToDraft(source), params },
+    onRestore: (d) => {
+      setSource(svgFromDraft(d.source))
+      const restored = mergeParams(DEFAULT_STAMP_PARAMS, d.params)
+      if (!STAMP_SHAPES.includes(restored.shape)) restored.shape = DEFAULT_STAMP_PARAMS.shape
+      setParams(restored)
+    },
+    compact: (d) => ({ ...d, source: null }),
+  })
+
   const sample = useMemo(() => sampleStampDrawing(), [])
   const drawing = source?.drawing ?? sample
 
@@ -56,6 +69,11 @@ export function StampTool() {
 
   return (
     <SimpleGrid columns={{ base: 1, lg: 5 }} gap="6" alignItems="start">
+      {draft.pending ? (
+        <Box gridColumn={{ lg: "span 5" }}>
+          <DraftBanner draft={draft} />
+        </Box>
+      ) : null}
       <Card.Root gridColumn={{ lg: "span 2" }}>
         <Card.Header>
           <Card.Title>Desenho e ajustes</Card.Title>
