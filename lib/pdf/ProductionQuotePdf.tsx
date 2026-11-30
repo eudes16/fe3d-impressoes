@@ -1,6 +1,7 @@
 import { Document, Page, Text, View, Image as PdfImage } from "@react-pdf/renderer"
 import { projectImageUrl } from "@/lib/project-images"
 import { pdfStyles as s } from "./styles"
+import { PdfBrand } from "./brand"
 import type { QuotePdfData } from "./quote-pdf-data"
 
 const money = (currency: string, n: number) => `${currency} ${n.toFixed(2)}`
@@ -23,7 +24,7 @@ export function ProductionQuotePdf({ data }: { data: QuotePdfData }) {
     <Document>
       <Page size="A4" style={s.page}>
         <View style={s.headerRow}>
-          <Text style={s.brand}>F&E 3D</Text>
+          <PdfBrand />
           <View>
             <Text style={s.docLabel}>Ordem de produção</Text>
             <Text style={s.docLabel}>{quote.id.slice(0, 8).toUpperCase()}</Text>

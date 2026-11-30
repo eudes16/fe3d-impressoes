@@ -1,5 +1,6 @@
 import { Document, Page, Text, View, Image as PdfImage } from "@react-pdf/renderer"
 import { pdfStyles as s } from "./styles"
+import { BRAND_INSTAGRAM, BRAND_NAME, BRAND_WHATSAPP, PdfBrand } from "./brand"
 import type { OrderPdfData } from "./order-pdf-data"
 import { formatOrderNumber } from "@/lib/validation/order"
 
@@ -20,7 +21,7 @@ export function OrderClientPdf({ data }: { data: OrderPdfData }) {
     <Document title={`Orçamento ${formatOrderNumber(order.number)}`}>
       <Page size="A4" style={s.page}>
         <View style={s.headerRow}>
-          <Text style={s.brand}>F&E 3D</Text>
+          <PdfBrand />
           <View>
             <Text style={s.docLabel}>Orçamento</Text>
             <Text style={s.docLabel}>Pedido {formatOrderNumber(order.number)}</Text>
@@ -102,7 +103,12 @@ export function OrderClientPdf({ data }: { data: OrderPdfData }) {
           </View>
         </View>
 
-        <Text style={s.footer}>Orçamento gerado por F&E 3D</Text>
+        <View wrap={false}>
+          <Text style={s.footer}>Orçamento gerado por {BRAND_NAME}</Text>
+          <Text style={s.footerContact}>
+            Instagram {BRAND_INSTAGRAM} · WhatsApp {BRAND_WHATSAPP}
+          </Text>
+        </View>
       </Page>
     </Document>
   )

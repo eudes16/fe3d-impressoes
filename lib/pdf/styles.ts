@@ -10,6 +10,8 @@ export const pdfStyles = StyleSheet.create({
     borderBottom: "2 solid #111",
     paddingBottom: 8,
   },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  brandLogo: { width: 57, height: 48 },
   brand: { fontSize: 16, fontWeight: 700 },
   docLabel: { fontSize: 10, color: "#555" },
   thumbnail: { width: 90, height: 90, marginBottom: 12, objectFit: "cover" },
@@ -55,4 +57,5 @@ export const pdfStyles = StyleSheet.create({
   itemNum: { flex: 1, textAlign: "right" },
   itemMoney: { flex: 2, textAlign: "right" },
   footer: { marginTop: 24, fontSize: 8, color: "#999", textAlign: "center" },
+  footerContact: { marginTop: 3, fontSize: 9, color: "#555", textAlign: "center" },
 })
